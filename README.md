@@ -64,3 +64,9 @@ public/                frontend (index.html, app.js, style.css)
 ## Why I built it
 
 Reviewing for exams meant re-reading slide decks and handouts one at a time. This turns any of them into something you can actually drill against in one step.
+
+## License
+
+© 2026 Juniz Kyle Sarmiento. All rights reserved.
+
+Published for portfolio and review only — not for reuse, redistribution, modification, or deployment without written permission. See [LICENSE](LICENSE).
