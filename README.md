@@ -21,7 +21,7 @@ Upload a PDF, PPTX, DOCX, XLSX or image and get back a structured reviewer: a su
 
    Scanned, text-free PDFs are rejected with a clear message. No Groq model accepts a PDF as an image.
 
-3. **Generate** — the extracted text goes to Groq via `groq-sdk`. Text uses `openai/gpt-oss-120b`, images use `qwen/qwen3.6-27b`. Both model IDs live in env vars, because Groq retires them on a rolling basis.
+3. **Generate** — the extracted text goes to Groq via `groq-sdk`. Text uses `openai/gpt-oss-120b`, images use `qwen/qwen3.8-27b`. Both model IDs live in env vars, because Groq retires them on a rolling basis.
 4. **Render** — the response is split into summary, key terms, flashcards and quiz, and displayed by the static frontend in `public/`.
 
 ## Stack
@@ -46,7 +46,7 @@ npm run dev             # nodemon on server.js
 |---|---|
 | `GROQ_API_KEY` | shared key so visitors can use the app without their own |
 | `GROQ_TEXT_MODEL` | text model, default `openai/gpt-oss-120b` |
-| `GROQ_VISION_MODEL` | vision model, default `qwen/qwen3.6-27b` |
+| `GROQ_VISION_MODEL` | vision model, default `qwen/qwen3.8-27b` |
 | `KV_REST_API_URL` / `KV_REST_API_TOKEN` | optional; makes share links and the public library durable |
 
 Without a KV store the share store falls back to memory, and `/api/config` reports `durableShares: false`.

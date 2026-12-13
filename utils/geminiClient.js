@@ -1,7 +1,7 @@
 const Groq = require('groq-sdk');
 
 const TEXT_MODEL = process.env.GROQ_TEXT_MODEL || 'openai/gpt-oss-120b';
-const VISION_MODEL = process.env.GROQ_VISION_MODEL || 'qwen/qwen3.6-27b';
+const VISION_MODEL = process.env.GROQ_VISION_MODEL || 'qwen/qwen3.8-27b';
 const TEXT_MAX_TOKENS = Number(process.env.GROQ_TEXT_MAX_TOKENS) || 4500;
 const VISION_MAX_TOKENS = Number(process.env.GROQ_VISION_MAX_TOKENS) || 4500;
 
