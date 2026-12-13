@@ -1,7 +1,9 @@
 const Groq = require('groq-sdk');
 
-const TEXT_MODEL = process.env.GROQ_TEXT_MODEL || 'openai/gpt-oss-120b';
-const VISION_MODEL = process.env.GROQ_VISION_MODEL || 'qwen/qwen3.8-27b';
+const DEFAULT_TEXT_MODEL = 'openai/gpt-oss-120b';
+const DEFAULT_VISION_MODEL = 'qwen/qwen3.8-27b';
+const TEXT_MODEL = process.env.GROQ_TEXT_MODEL || DEFAULT_TEXT_MODEL;
+const VISION_MODEL = process.env.GROQ_VISION_MODEL || DEFAULT_VISION_MODEL;
 const TEXT_MAX_TOKENS = Number(process.env.GROQ_TEXT_MAX_TOKENS) || 4500;
 const VISION_MAX_TOKENS = Number(process.env.GROQ_VISION_MAX_TOKENS) || 4500;
 
@@ -81,10 +83,10 @@ async function generateReview(parseResults, apiKey) {
     ];
   }
 
-  const model = allText ? TEXT_MODEL : VISION_MODEL;
+  const configured = allText ? TEXT_MODEL : VISION_MODEL;
+  const fallback = allText ? DEFAULT_TEXT_MODEL : DEFAULT_VISION_MODEL;
 
-  let completion;
-  try {
+  const buildRequest = model => {
     const request = {
       model,
       temperature: 0.1,
@@ -95,12 +97,25 @@ async function generateReview(parseResults, apiKey) {
         { role: 'user', content: userContent },
       ],
     };
-
     if (model.startsWith('openai/gpt-oss')) request.reasoning_effort = 'low';
+    return request;
+  };
 
-    completion = await callWithFailover(keys, request);
+  let completion;
+  let model = configured;
+  try {
+    try {
+      completion = await callWithFailover(keys, buildRequest(model));
+    } catch (err) {
+      if (!isRetiredModel(err) || model === fallback) throw err;
+      console.warn(`Model ${model} is retired, using ${fallback} instead`);
+      model = fallback;
+      completion = await callWithFailover(keys, buildRequest(model));
+    }
   } catch (err) {
-    throw new Error(describeGroqError(err, model, allText));
+    const described = new Error(describeGroqError(err, model, allText));
+    described.code = groqErrorCode(err);
+    throw described;
   }
 
   const raw = completion.choices[0]?.message?.content;
@@ -142,13 +157,27 @@ function extractJson(text) {
   return start !== -1 && end > start ? body.slice(start, end + 1) : body;
 }
 
-function describeGroqError(err, model, isText) {
-  const status = err && (err.status || err.statusCode);
+function groqErrorCode(err) {
   const body = err && err.error;
   const code = (body && (body.code || (body.error && body.error.code))) || (err && err.code) || '';
+  if (code) return code;
+  return err && (err.status === 401 || err.status === 403) ? 'invalid_api_key' : '';
+}
+
+function isRetiredModel(err) {
+  const status = err && (err.status || err.statusCode);
+  const text = String((err && err.message) || '');
+  return status === 404
+    || ['model_not_found', 'model_decommissioned'].includes(groqErrorCode(err))
+    || /model_not_found|model_decommissioned/.test(text);
+}
+
+function describeGroqError(err, model, isText) {
+  const status = err && (err.status || err.statusCode);
+  const code = groqErrorCode(err);
   const text = String((err && err.message) || '');
 
-  if (status === 404 || code === 'model_not_found' || text.includes('model_not_found')) {
+  if (isRetiredModel(err)) {
     return `The model "${model}" is no longer available on Groq. Pick a current one from https://console.groq.com/docs/models and set GROQ_TEXT_MODEL or GROQ_VISION_MODEL to it.`;
   }
   if (code === 'json_validate_failed' || text.includes('json_validate_failed')) {

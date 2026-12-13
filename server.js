@@ -130,10 +130,13 @@ const SHARED_KEY_MAX = Number(process.env.RATE_ANALYZE_MAX) || 12;
 const SHARED_KEY_GLOBAL_MAX = Number(process.env.RATE_SHARED_GLOBAL_MAX) || 90;
 const SHARED_KEY_DISABLED = process.env.DISABLE_SHARED_KEY === '1';
 
-const SHARED_KEYS = (process.env.GROQ_API_KEYS || process.env.GROQ_API_KEY || process.env.GEMINI_API_KEY || '')
-  .split(',')
-  .map(k => k.trim())
-  .filter(Boolean);
+const SHARED_KEYS = [...new Set(
+  [process.env.GROQ_API_KEYS, process.env.GROQ_API_KEY]
+    .filter(Boolean)
+    .join(',')
+    .split(/[\s,]+/)
+    .filter(Boolean)
+)];
 
 const ALLOWED_MIMETYPES = [
   'application/pdf',
@@ -215,8 +218,10 @@ app.post('/api/analyze', burstLimiter, upload.array('file', 2), async (req, res)
     console.error('Analysis error:', err.message);
 
     let message = err.message;
-    if (message.includes('Invalid API Key') || message.includes('invalid_api_key')) {
-      message = 'Your API key is invalid. Please double-check it in settings.';
+    if (err.code === 'invalid_api_key') {
+      message = ownKey
+        ? 'Groq did not accept your API key. Check it, or paste a new one under API key.'
+        : 'The shared key is not working right now. Add your own free Groq key under API key and try again.';
     } else if (message.includes('rate_limit')) {
       message = 'You have hit the rate limit. Wait a moment and try again.';
     }
@@ -324,11 +329,11 @@ app.get('/api/library', readLimiter, async (_req, res, next) => {
   }
 });
 
-app.get('/api/config', (_req, res) => {
+app.get('/api/config', async (_req, res) => {
   res.json({
     hasServerKey: !SHARED_KEY_DISABLED && SHARED_KEYS.length > 0,
     maxUploadBytes: MAX_UPLOAD_BYTES,
-    durableShares: store.isDurable(),
+    durableShares: await store.isUp(),
     expiryOptions: Object.keys(TTL_OPTIONS),
   });
 });
@@ -356,6 +361,9 @@ app.use((err, _req, res, _next) => {
   }
   if (err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE') {
     return res.status(400).json({ error: 'Too many files. Upload at most 2.' });
+  }
+  if (err.code === 'STORAGE_DOWN') {
+    return res.status(503).json({ error: 'Share links and the library are down right now. Your reviewer still works, and you can download it.' });
   }
   if (err.type === 'entity.too.large') {
     return res.status(413).json({ error: 'That request was too large.' });

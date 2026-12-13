@@ -6,13 +6,30 @@ const LIBRARY_KEY = 'printscr:library';
 const shareKey = id => 'printscr:share:' + id;
 
 const memory = new Map();
+const REQUEST_TIMEOUT_MS = 2500;
+const RETRY_AFTER_MS = 60 * 1000;
+let downUntil = 0;
+
+function unavailable(cause) {
+  const err = new Error('Storage is unavailable: ' + cause);
+  err.code = 'STORAGE_DOWN';
+  return err;
+}
 
 async function command(args) {
-  const res = await fetch(REST_URL, {
-    method: 'POST',
-    headers: { Authorization: 'Bearer ' + REST_TOKEN, 'Content-Type': 'application/json' },
-    body: JSON.stringify(args),
-  });
+  if (Date.now() < downUntil) throw unavailable('waiting before the next try');
+  let res;
+  try {
+    res = await fetch(REST_URL, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + REST_TOKEN, 'Content-Type': 'application/json' },
+      body: JSON.stringify(args),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch (err) {
+    downUntil = Date.now() + RETRY_AFTER_MS;
+    throw unavailable((err.cause && err.cause.code) || err.message);
+  }
   if (!res.ok) throw new Error('Storage request failed with status ' + res.status);
   const body = await res.json();
   if (body.error) throw new Error('Storage error: ' + body.error);
@@ -95,21 +112,38 @@ async function listPublic(limit = 60) {
   return out;
 }
 
-async function hit(bucket, windowSeconds) {
-  const key = 'printscr:rl:' + bucket;
-  if (!REMOTE) {
-    const now = Date.now();
-    const entry = memory.get(key);
-    if (!entry || !entry.expiresAt || entry.expiresAt <= now) {
-      memory.set(key, { value: 1, expiresAt: now + windowSeconds * 1000 });
-      return 1;
-    }
-    entry.value += 1;
-    return entry.value;
+function memoryHit(key, windowSeconds) {
+  const now = Date.now();
+  const entry = memory.get(key);
+  if (!entry || !entry.expiresAt || entry.expiresAt <= now) {
+    memory.set(key, { value: 1, expiresAt: now + windowSeconds * 1000 });
+    return 1;
   }
-  const count = Number(await command(['INCR', key]));
-  if (count === 1) await command(['EXPIRE', key, String(windowSeconds)]);
-  return count;
+  entry.value += 1;
+  return entry.value;
 }
 
-module.exports = { putShare, getShare, deleteShare, listPublic, hit, isDurable: () => REMOTE };
+async function hit(bucket, windowSeconds) {
+  const key = 'printscr:rl:' + bucket;
+  if (!REMOTE) return memoryHit(key, windowSeconds);
+  try {
+    const count = Number(await command(['INCR', key]));
+    if (count === 1) await command(['EXPIRE', key, String(windowSeconds)]);
+    return count;
+  } catch (err) {
+    if (err.code !== 'STORAGE_DOWN') console.error('Counting in memory instead:', err.message);
+    return memoryHit(key, windowSeconds);
+  }
+}
+
+async function isUp() {
+  if (!REMOTE) return false;
+  try {
+    return (await command(['PING'])) === 'PONG';
+  } catch (err) {
+    console.error('Storage check failed:', err.message);
+    return false;
+  }
+}
+
+module.exports = { putShare, getShare, deleteShare, listPublic, hit, isUp };
