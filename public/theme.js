@@ -3,7 +3,7 @@
 window.setTheme = theme => {
   document.documentElement.dataset.theme = theme;
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = theme === 'dark' ? '#17191d' : '#faf8f3';
+  if (meta) meta.content = theme === 'dark' ? '#0e0f11' : '#f4f1ea';
 };
 
 (() => {

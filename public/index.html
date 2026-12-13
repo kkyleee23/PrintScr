@@ -6,7 +6,7 @@
   <title>PrintScr: study from your own handouts</title>
   <meta name="description" content="Upload a PDF, a deck, or a photo of your notes. You get a summary, the key terms, flashcards and a practice quiz, built only from what is actually in the file." />
   <meta name="color-scheme" content="light dark" />
-  <meta name="theme-color" content="#faf8f3" />
+  <meta name="theme-color" content="#f4f1ea" />
   <link rel="canonical" href="https://printscr.vercel.app/" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="PrintScr: study from your own handouts" />
@@ -18,7 +18,7 @@
   <link rel="preload" href="/fonts/source-sans-3.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="/style.css" />
   <script src="/theme.js"></script>
-  <script src="/app.js" defer></script>
+  <script type="module" src="/app.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -40,8 +40,18 @@
     <symbol id="i-prev" viewBox="0 0 20 20"><path d="M12.500 4l-6 6 6 6" /></symbol>
     <symbol id="i-next" viewBox="0 0 20 20"><path d="M7.500 4l6 6-6 6" /></symbol>
     <symbol id="i-shuffle" viewBox="0 0 20 20"><path d="M2.500 6H6l7 8h4.500M2.500 14H6l2-2.300M11 8.300L13 6h4.500M15 3.500L17.500 6 15 8.500M15 11.500l2.500 2.500-2.500 2.500" /></symbol>
+    <symbol id="i-alert" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.500" /><path d="M10 6v5M10 13.800v.1" /></symbol>
     <symbol id="i-check" viewBox="0 0 20 20"><path d="M4 10.500l4 4 8-9" /></symbol>
   </svg>
+
+  <div id="island" class="island" role="status">
+    <div class="island-body">
+      <span class="island-mark"></span>
+      <p><strong class="island-title"></strong><span class="island-detail"></span></p>
+      <span class="island-clock" aria-hidden="true"></span>
+      <button class="island-btn" type="button" tabindex="-1" hidden></button>
+    </div>
+  </div>
 
   <header class="site-header">
     <div class="wrap header-inner">
@@ -49,6 +59,7 @@
         <svg class="logo-mark" viewBox="0 0 22 22" aria-hidden="true"><rect x="2" y="1" width="14" height="18" rx="1.500" fill="#2c5282" /><path d="M11 1l5 5h-5V1z" fill="#1a365d" /><rect x="5" y="9" width="8" height="1.200" rx="0.600" fill="#fff" opacity="0.800" /><rect x="5" y="12" width="6" height="1.200" rx="0.600" fill="#fff" opacity="0.800" /><rect x="5" y="15" width="4" height="1.200" rx="0.600" fill="#fff" opacity="0.500" /><path d="M14 0v9l-2.500-1.800L9 9V0h5z" fill="#c0453d" /></svg>
         <span>PrintScr</span>
       </a>
+      <p id="bar-title" class="bar-title" aria-hidden="true"></p>
       <nav class="header-actions" aria-label="Tools">
         <button id="library-btn" class="tool" type="button" hidden><svg class="icon"><use href="#i-library" /></svg><span>Library</span></button>
         <button id="key-btn" class="tool" type="button"><svg class="icon"><use href="#i-key" /></svg><span id="key-btn-label">API key</span></button>
@@ -74,9 +85,10 @@
 
           <label id="drop-zone" class="drop-zone">
             <input type="file" id="file-input" class="visually-hidden" accept=".pdf,.docx,.xlsx,.pptx,.jpg,.jpeg,.png,.gif,.webp,image/*" multiple />
-            <svg class="icon drop-icon"><use href="#i-file" /></svg>
-            <span class="drop-title"><span class="only-mouse">Drop a file here, or </span><span class="drop-link"><span class="only-mouse">browse</span><span class="only-touch">Choose a file or photo</span></span></span>
+            <span class="drop-tile"><svg class="icon"><use href="#i-plus" /></svg></span>
+            <span class="drop-title"><span class="only-mouse">Drop a file here</span><span class="only-touch">Add your handout</span></span>
             <span class="drop-sub"><span id="limit-text">Up to 2 files, 4 MB total</span><span class="only-mouse">. You can also paste a screenshot.</span></span>
+            <span class="btn btn-main drop-btn"><span class="only-mouse">Choose a file</span><span class="only-touch">Choose a file or photo</span></span>
           </label>
 
           <ul id="file-list" class="file-list"></ul>
@@ -87,14 +99,14 @@
             <button id="error-key" class="btn btn-quiet btn-small" type="button" hidden>Add my own key</button>
           </div>
 
-          <button id="analyze-btn" class="btn btn-main" type="button" disabled>Make my reviewer</button>
+          <button id="analyze-btn" class="btn btn-main" type="button" hidden>Make my reviewer</button>
           <p class="fine">Your file is read once, then deleted.</p>
 
-          <div class="key-strip">
-            <svg class="icon"><use href="#i-key" /></svg>
-            <p id="key-strip-text"></p>
-            <button id="key-strip-btn" class="btn btn-quiet btn-small" type="button"></button>
-          </div>
+          <button id="key-strip-btn" class="key-strip" type="button">
+            <span class="tile"><svg class="icon"><use href="#i-key" /></svg></span>
+            <span class="key-strip-copy"><strong id="key-strip-title"></strong><span id="key-strip-text"></span></span>
+            <svg class="icon chevron"><use href="#i-next" /></svg>
+          </button>
         </section>
 
         <section class="try" aria-labelledby="try-title">
@@ -109,10 +121,10 @@
         <div class="wrap">
           <h2>What you get back</h2>
           <ul class="outputs">
-            <li><svg class="icon"><use href="#i-summary" /></svg><h3>Summary</h3><p>The handout in a few paragraphs, in its own words.</p></li>
-            <li><svg class="icon"><use href="#i-cards" /></svg><h3>Flashcards</h3><p>Around 10 to 15 cards, each with the line that backs up the answer.</p></li>
-            <li><svg class="icon"><use href="#i-quiz" /></svg><h3>Practice quiz</h3><p>About 15 questions. You see why an answer is right as soon as you pick one.</p></li>
-            <li><svg class="icon"><use href="#i-terms" /></svg><h3>Key terms</h3><p>A list you can search, with definitions taken from the file.</p></li>
+            <li><span class="tile"><svg class="icon"><use href="#i-summary" /></svg></span><h3>Summary</h3><p>The handout in a few paragraphs, in its own words.</p></li>
+            <li><span class="tile"><svg class="icon"><use href="#i-cards" /></svg></span><h3>Flashcards</h3><p>Around 10 to 15 cards, each with the line that backs up the answer.</p></li>
+            <li><span class="tile"><svg class="icon"><use href="#i-quiz" /></svg></span><h3>Practice quiz</h3><p>About 15 questions. You see why an answer is right as soon as you pick one.</p></li>
+            <li><span class="tile"><svg class="icon"><use href="#i-terms" /></svg></span><h3>Key terms</h3><p>A list you can search, with definitions taken from the file.</p></li>
           </ul>
         </div>
       </section>
@@ -132,28 +144,33 @@
       <div class="wrap loading" role="status">
         <div class="loading-sheet" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
         <p id="loading-text" class="loading-text"></p>
-        <p id="loading-sub" class="fine"></p>
+        <p id="loading-sub" class="loading-sub"></p>
+        <button id="loading-home" class="btn btn-quiet" type="button">Back to the home page</button>
       </div>
     </div>
 
     <div id="view-study" class="view" hidden>
       <div class="wrap study">
+        <div class="study-side">
         <div class="study-head">
           <p id="study-label" class="study-label">Your reviewer</p>
           <h1 id="study-title" class="study-title" tabindex="-1"></h1>
           <p id="study-notice" class="notice" hidden></p>
-          <div class="study-actions">
-            <button id="new-btn" class="btn btn-main btn-small" type="button"><svg class="icon"><use href="#i-plus" /></svg>New file</button>
-            <button id="download-btn" class="btn btn-quiet btn-small" type="button"><svg class="icon"><use href="#i-download" /></svg>Download</button>
-            <button id="share-btn" class="btn btn-quiet btn-small" type="button" hidden><svg class="icon"><use href="#i-link" /></svg>Share</button>
-          </div>
         </div>
 
+        <div class="study-actions">
+          <button id="new-btn" class="btn btn-soft" type="button"><svg class="icon"><use href="#i-plus" /></svg>New file</button>
+          <button id="download-btn" class="btn btn-soft" type="button"><svg class="icon"><use href="#i-download" /></svg>Download</button>
+          <button id="share-btn" class="btn btn-soft" type="button" hidden><svg class="icon"><use href="#i-link" /></svg>Share</button>
+        </div>
         <div class="tabs" role="tablist" aria-label="Parts of the reviewer">
+          <i class="tab-pill" aria-hidden="true"></i>
           <button class="tab" role="tab" id="tab-summary" aria-controls="panel-summary" data-tab="summary" type="button"><svg class="icon"><use href="#i-summary" /></svg><span>Summary</span></button>
           <button class="tab" role="tab" id="tab-cards" aria-controls="panel-cards" data-tab="cards" type="button"><svg class="icon"><use href="#i-cards" /></svg><span>Flashcards</span><b id="count-cards"></b></button>
           <button class="tab" role="tab" id="tab-quiz" aria-controls="panel-quiz" data-tab="quiz" type="button"><svg class="icon"><use href="#i-quiz" /></svg><span>Quiz</span><b id="count-quiz"></b></button>
           <button class="tab" role="tab" id="tab-terms" aria-controls="panel-terms" data-tab="terms" type="button"><svg class="icon"><use href="#i-terms" /></svg><span>Key terms</span><b id="count-terms"></b></button>
+        </div>
+
         </div>
 
         <div class="panels">
@@ -194,8 +211,10 @@
   </footer>
 
   <dialog id="key-dialog" class="dialog" aria-labelledby="key-title">
-    <form method="dialog" class="dialog-close"><button class="icon-btn" aria-label="Close"><svg class="icon"><use href="#i-close" /></svg></button></form>
-    <h2 id="key-title">Use your own Groq key</h2>
+    <div class="sheet-grip">
+      <h2 id="key-title">Use your own Groq key</h2>
+      <form method="dialog"><button class="icon-btn" aria-label="Close"><svg class="icon"><use href="#i-close" /></svg></button></form>
+    </div>
     <p id="key-intro" class="dialog-intro"></p>
     <ol class="steps">
       <li>Open <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a> and sign in. An account is free.</li>
@@ -218,8 +237,10 @@
   </dialog>
 
   <dialog id="share-dialog" class="dialog" aria-labelledby="share-title">
-    <form method="dialog" class="dialog-close"><button class="icon-btn" aria-label="Close"><svg class="icon"><use href="#i-close" /></svg></button></form>
-    <h2 id="share-title">Share this reviewer</h2>
+    <div class="sheet-grip">
+      <h2 id="share-title">Share this reviewer</h2>
+      <form method="dialog"><button class="icon-btn" aria-label="Close"><svg class="icon"><use href="#i-close" /></svg></button></form>
+    </div>
     <p class="dialog-intro">Anyone with the link can open it.</p>
     <div class="share-options">
       <label for="share-expiry">Keep the link for</label>
@@ -230,7 +251,7 @@
         <option value="never">No end date</option>
       </select>
     </div>
-    <label class="check"><input type="checkbox" id="share-public" /><span>Also list it in the public library</span></label>
+    <label class="check"><span>Also list it in the public library</span><input type="checkbox" class="switch" role="switch" id="share-public" /></label>
     <button id="share-make" class="btn btn-main" type="button">Make a link</button>
     <div id="share-result" hidden>
       <div class="input-row">
@@ -242,8 +263,10 @@
   </dialog>
 
   <dialog id="library-dialog" class="dialog" aria-labelledby="library-title">
-    <form method="dialog" class="dialog-close"><button class="icon-btn" aria-label="Close"><svg class="icon"><use href="#i-close" /></svg></button></form>
-    <h2 id="library-title">Public library</h2>
+    <div class="sheet-grip">
+      <h2 id="library-title">Public library</h2>
+      <form method="dialog"><button class="icon-btn" aria-label="Close"><svg class="icon"><use href="#i-close" /></svg></button></form>
+    </div>
     <p class="dialog-intro">Reviewers other people chose to share.</p>
     <div id="library-list" class="library-list"></div>
   </dialog>

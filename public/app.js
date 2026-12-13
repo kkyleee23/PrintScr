@@ -1,22 +1,17 @@
-'use strict';
-
-const STORE = {
-  key: 'sf_gemini_key',
-  theme: 'ps_theme',
-  progress: 'ps_progress',
-  owned: 'ps_owned',
-  last: 'ps_last',
-};
+import { $, el, formatBytes, icon, plural } from './js/dom.js';
+import { createDeck } from './js/deck.js';
+import { hideIsland, showIsland } from './js/island.js';
+import { lessMotion } from './js/motion.js';
+import { answerText, createQuiz, LETTERS } from './js/quiz.js';
+import { setUpSheet } from './js/sheet.js';
+import { storage } from './js/storage.js';
+import { createTabBar } from './js/tabbar.js';
 
 const MAX_FILES = 2;
 const READABLE = ['.pdf', '.docx', '.xlsx', '.pptx', '.jpg', '.jpeg', '.png', '.gif', '.webp'];
 const OLD_OFFICE = { '.doc': '.docx', '.xls': '.xlsx', '.ppt': '.pptx' };
 const IMAGE_MAX_SIDE = 2000;
 const IMAGE_MAX_BYTES = 1.5 * 1024 * 1024;
-const LETTERS = ['A', 'B', 'C', 'D'];
-
-const $ = id => document.getElementById(id);
-
 const config = {
   hasServerKey: false,
   maxUploadBytes: 4 * 1024 * 1024,
@@ -26,56 +21,12 @@ const config = {
 
 const state = { files: [], data: null, kind: 'own', tab: 'summary', busy: false };
 
-const storage = {
-  get(name) {
-    try { return localStorage.getItem(STORE[name]); } catch { return null; }
-  },
-  set(name, value) {
-    try { localStorage.setItem(STORE[name], value); } catch {}
-  },
-  remove(name) {
-    try { localStorage.removeItem(STORE[name]); } catch {}
-  },
-  json(name, empty) {
-    try { return JSON.parse(this.get(name)) || empty; } catch { return empty; }
-  },
-};
-
-function el(tag, props = {}, ...children) {
-  const node = document.createElement(tag);
-  for (const [name, value] of Object.entries(props)) {
-    if (value === null || value === undefined || value === false) continue;
-    if (name === 'text') node.textContent = value;
-    else if (name.startsWith('on')) node.addEventListener(name.slice(2), value);
-    else if (value === true) node.setAttribute(name, '');
-    else node.setAttribute(name, value);
-  }
-  node.append(...children.filter(Boolean));
-  return node;
-}
-
-function icon(name) {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('class', 'icon');
-  svg.setAttribute('aria-hidden', 'true');
-  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-  use.setAttribute('href', '#i-' + name);
-  svg.append(use);
-  return svg;
-}
-
-function formatBytes(bytes) {
-  if (bytes < 1024 * 1024) return Math.max(1, Math.round(bytes / 1024)) + ' KB';
-  return (bytes / (1024 * 1024)).toFixed(1).replace(/\.0$/, '') + ' MB';
-}
-
-function plural(count, word) {
-  return count + ' ' + word + (count === 1 ? '' : 's');
-}
-
 const ownKey = () => storage.get('key') || '';
 
+const currentView = () => document.body.dataset.view;
+
 function showView(name) {
+  if (currentView()) document.body.classList.add('has-moved');
   for (const view of ['home', 'loading', 'study']) $('view-' + view).hidden = view !== name;
   document.body.dataset.view = name;
   window.scrollTo(0, 0);
@@ -117,12 +68,12 @@ async function loadConfig() {
 function renderKeyState() {
   const saved = !!ownKey();
   $('key-btn-label').textContent = saved ? 'Key saved' : 'API key';
-  $('key-strip-btn').textContent = saved ? 'Change' : 'Add my key';
+  $('key-strip-title').textContent = saved ? 'Using your own key' : 'Use your own key';
   $('key-strip-text').textContent = saved
-    ? 'Using your own Groq key.'
+    ? 'Your uploads skip the shared hourly limit.'
     : config.hasServerKey
-      ? 'Everyone shares one key here, and it has an hourly limit. Your own is free and skips the wait.'
-      : 'You need your own Groq key to start. It is free.';
+      ? 'Everyone shares one key here, with an hourly limit. Your own is free and skips it.'
+      : 'You need a Groq key to start. It is free.';
   $('key-intro').textContent = config.hasServerKey
     ? 'You can upload without one. The shared key has an hourly limit for everyone, so your own key is the surer way to study the night before an exam.'
     : 'The shared key is off right now, so you need your own to make a reviewer. It is free and takes about two minutes.';
@@ -160,6 +111,7 @@ function initKey() {
     hideError();
     renderKeyState();
     $('key-dialog').close();
+    showIsland({ icon: 'key', text: 'Key saved', note: 'In this browser only' });
   });
 
   $('key-remove').addEventListener('click', () => {
@@ -167,15 +119,8 @@ function initKey() {
     input.value = '';
     renderKeyState();
     $('key-dialog').close();
+    showIsland({ icon: 'key', text: 'Key removed' });
   });
-}
-
-function initDialogs() {
-  for (const dialog of document.querySelectorAll('dialog')) {
-    dialog.addEventListener('click', event => {
-      if (event.target === dialog) dialog.close();
-    });
-  }
 }
 
 function showError(message, { tip = null, offerKey = false } = {}) {
@@ -281,7 +226,10 @@ function renderFiles() {
           renderFiles();
         },
       }, icon('close')))));
-  $('analyze-btn').disabled = state.files.length === 0;
+  $('analyze-btn').hidden = state.files.length === 0;
+  $('analyze-btn').disabled = state.busy;
+  $('analyze-btn').textContent = state.busy ? 'Still working on your last file' : 'Make my reviewer';
+  $('drop-zone').classList.toggle('is-small', state.files.length > 0);
 }
 
 function initUpload() {
@@ -294,7 +242,7 @@ function initUpload() {
     await addFiles(files);
   });
 
-  const overHome = event => document.body.dataset.view === 'home' && event.dataTransfer && [...event.dataTransfer.types].includes('Files');
+  const overHome = event => currentView() === 'home' && event.dataTransfer && [...event.dataTransfer.types].includes('Files');
 
   document.addEventListener('dragover', event => {
     if (!overHome(event)) return;
@@ -312,7 +260,7 @@ function initUpload() {
   });
 
   document.addEventListener('paste', event => {
-    if (document.body.dataset.view !== 'home' || document.querySelector('dialog[open]')) return;
+    if (currentView() !== 'home' || document.querySelector('dialog[open]')) return;
     const files = [...(event.clipboardData ? event.clipboardData.files : [])];
     if (files.length === 0) return;
     event.preventDefault();
@@ -322,46 +270,70 @@ function initUpload() {
   $('analyze-btn').addEventListener('click', analyze);
 }
 
-function startLoading(text, sub, later) {
+function startLoading(text, sub, canLeave) {
   $('loading-text').textContent = text;
   $('loading-sub').textContent = sub;
+  $('loading-home').hidden = !canLeave;
   showView('loading');
-  return later ? setTimeout(() => { $('loading-text').textContent = later; }, 2500) : null;
+}
+
+async function requestReview(files) {
+  const key = ownKey();
+  const form = new FormData();
+  for (const file of files) form.append('file', file);
+  let res;
+  try {
+    res = await fetch('/api/analyze', { method: 'POST', headers: key ? { 'x-api-key': key } : {}, body: form });
+  } catch {
+    return { error: 'Could not reach PrintScr. Check your connection and try again.' };
+  }
+  const json = await res.json().catch(() => ({}));
+  if (res.ok && json.success) return { data: json.data, truncated: !!json.truncated };
+  return { error: json.error || (res.status === 413 ? 'That file is too large to upload.' : 'Something went wrong. Please try again.') };
 }
 
 async function analyze() {
   if (state.files.length === 0 || state.busy) return;
-  const key = ownKey();
-  if (!key && !config.hasServerKey) return openKeyDialog();
+  if (!ownKey() && !config.hasServerKey) return openKeyDialog();
 
+  const batch = [...state.files];
   hideError();
   state.busy = true;
-  const timer = startLoading('Reading your file', 'This usually takes 10 to 40 seconds.', 'Writing your reviewer');
-  const form = new FormData();
-  for (const file of state.files) form.append('file', file);
+  renderFiles();
+  startLoading('Reading your file', 'This usually takes 10 to 40 seconds. You can look around while it works.', true);
+  showIsland({ icon: 'file', text: 'Making your reviewer', since: Date.now(), hold: 0 });
 
-  let failure = null;
-  try {
-    const res = await fetch('/api/analyze', { method: 'POST', headers: key ? { 'x-api-key': key } : {}, body: form });
-    const json = await res.json().catch(() => ({}));
-    if (res.ok && json.success) {
-      state.files = [];
-      renderFiles();
-      storage.set('last', JSON.stringify({ data: json.data, truncated: !!json.truncated }));
-      openStudy(json.data, { kind: 'own', truncated: json.truncated });
-    } else {
-      const message = json.error || (res.status === 413 ? 'That file is too large to upload.' : 'Something went wrong. Please try again.');
-      failure = [message, { offerKey: /key/i.test(message) }];
-    }
-  } catch {
-    failure = ['Could not reach PrintScr. Check your connection and try again.'];
-  }
-  clearTimeout(timer);
+  const result = await requestReview(batch);
+  const waiting = currentView() === 'loading';
   state.busy = false;
-  if (failure) {
-    showView('home');
-    showError(...failure);
-    $('error').scrollIntoView({ block: 'center' });
+  if (!result.error) state.files = state.files.filter(file => !batch.includes(file));
+  renderFiles();
+
+  if (result.error) {
+    const fail = () => {
+      if (currentView() !== 'home') goHome();
+      showError(result.error, { offerKey: /key/i.test(result.error) });
+      $('error').scrollIntoView({ block: 'center', behavior: lessMotion() ? 'auto' : 'smooth' });
+    };
+    if (currentView() === 'study') {
+      showIsland({ icon: 'alert', text: 'That upload did not work', action: { label: 'See why', run: fail }, hold: 0 });
+    } else {
+      hideIsland();
+      fail();
+    }
+    return;
+  }
+
+  storage.set('last', JSON.stringify(result));
+  renderLast();
+  const open = () => openStudy(result.data, { kind: 'own', truncated: result.truncated });
+  const made = usable(result.data);
+  const ready = { icon: 'check', text: 'Your reviewer is ready' };
+  if (waiting) {
+    open();
+    showIsland({ ...ready, note: `${plural(made.flashcards.length, 'card')}, ${plural(made.practiceQuestions.length, 'question')}` });
+  } else {
+    showIsland({ ...ready, action: { label: 'Open', run: open }, hold: 0 });
   }
 }
 
@@ -378,251 +350,23 @@ function initLast() {
     if (last) openStudy(last.data, { kind: 'own', truncated: last.truncated });
   });
   $('last-remove').addEventListener('click', () => {
+    const saved = storage.get('last');
     storage.remove('last');
     renderLast();
-    $('file-input').focus();
+    showIsland({
+      icon: 'close',
+      text: 'Reviewer removed',
+      hold: 6000,
+      action: { label: 'Undo', run: () => {
+        storage.set('last', saved);
+        renderLast();
+      } },
+    });
   });
-}
-
-function createDeck(root, cards, { onScreen }) {
-  let order = cards.map((_, i) => i);
-  let position = 0;
-  let flipped = false;
-
-  const frontText = el('p', { class: 'card-text' });
-  const backText = el('p', { class: 'card-text' });
-  const detail = el('p', { class: 'card-detail' });
-  const number = el('span', { class: 'card-number' });
-  const front = el('div', { class: 'face face-front' }, el('span', { class: 'card-top' }, el('span', { text: 'Question' }), number), frontText, el('span', { class: 'card-hint', text: 'Flip to see the answer' }));
-  const back = el('div', { class: 'face face-back' }, el('span', { class: 'card-top' }, el('span', { text: 'Answer' })), backText, detail);
-  const card = el('div', { class: 'card', role: 'button', tabindex: '0' }, el('div', { class: 'card-inner' }, front, back));
-  const prev = el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Previous card' }, icon('prev'));
-  const next = el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Next card' }, icon('next'));
-  const counter = el('span', { class: 'deck-counter', 'aria-live': 'polite' });
-  const fill = el('i');
-
-  const setFlipped = value => {
-    flipped = value;
-    card.classList.toggle('is-flipped', flipped);
-    front.setAttribute('aria-hidden', String(flipped));
-    back.setAttribute('aria-hidden', String(!flipped));
-  };
-
-  const draw = () => {
-    const item = cards[order[position]];
-    card.classList.add('no-motion');
-    setFlipped(false);
-    frontText.textContent = item.front;
-    backText.textContent = item.back;
-    detail.textContent = item.detail || '';
-    detail.hidden = !item.detail;
-    number.textContent = String(position + 1);
-    counter.textContent = `${position + 1} of ${cards.length}`;
-    fill.style.width = ((position + 1) / cards.length) * 100 + '%';
-    prev.disabled = position === 0;
-    next.disabled = position === cards.length - 1;
-    void card.offsetWidth;
-    card.classList.remove('no-motion');
-  };
-
-  const move = step => {
-    const target = position + step;
-    if (target < 0 || target >= cards.length) return;
-    position = target;
-    draw();
-  };
-
-  let touch = null;
-  let swiped = false;
-  card.addEventListener('touchstart', event => {
-    touch = event.touches.length === 1 ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : null;
-    swiped = false;
-  }, { passive: true });
-  card.addEventListener('touchend', event => {
-    if (!touch) return;
-    const dx = event.changedTouches[0].clientX - touch.x;
-    const dy = event.changedTouches[0].clientY - touch.y;
-    if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-      swiped = true;
-      move(dx < 0 ? 1 : -1);
-    }
-    touch = null;
-  });
-  card.addEventListener('click', () => {
-    if (swiped) {
-      swiped = false;
-      return;
-    }
-    setFlipped(!flipped);
-  });
-  card.addEventListener('keydown', event => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      setFlipped(!flipped);
-    }
-  });
-  prev.addEventListener('click', () => move(-1));
-  next.addEventListener('click', () => move(1));
-
-  root.replaceChildren(card, el('div', { class: 'deck-bar' }, prev, el('div', { class: 'deck-progress' }, counter, el('span', { class: 'meter' }, fill)), next));
-  draw();
-
-  return {
-    move,
-    flip: () => setFlipped(!flipped),
-    isOnScreen: onScreen,
-    shuffle() {
-      for (let i = order.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [order[i], order[j]] = [order[j], order[i]];
-      }
-      position = 0;
-      draw();
-    },
-  };
 }
 
 let studyDeck = null;
 let quiz = null;
-
-function createQuiz(root, questions, title) {
-  let order = questions.map((_, i) => i);
-  let position = 0;
-  let picks = {};
-  let saved = false;
-
-  const correctCount = () => order.filter(i => picks[i] === questions[i].answer[0]).length;
-  const isDone = () => order.every(i => picks[i]);
-
-  const restart = indexes => {
-    order = indexes;
-    picks = {};
-    position = 0;
-    saved = false;
-    draw();
-  };
-
-  const pick = letter => {
-    const index = order[position];
-    if (picks[index] || !letter) return;
-    picks[index] = letter;
-    draw();
-    const next = root.querySelector('[data-next]');
-    if (next) next.focus({ preventScroll: true });
-  };
-
-  const go = target => {
-    position = target;
-    draw();
-  };
-
-  const drawResult = () => {
-    const correct = correctCount();
-    const missed = order.filter(i => picks[i] !== questions[i].answer[0]);
-    if (!saved && order.length === questions.length) {
-      saveProgress(title, correct, questions.length);
-      saved = true;
-    }
-    const heading = el('h2', { tabindex: '-1', text: `${correct} of ${order.length} right` });
-    root.replaceChildren(el('div', { class: 'sheet result' },
-      heading,
-      el('p', { text: missed.length === 0 ? 'You got every one. Come back tomorrow and see if it sticks.' : `Go over ${missed.length === 1 ? 'the one' : 'the ' + missed.length} you missed, then try again.` }),
-      el('div', { class: 'result-actions' },
-        missed.length > 0 && el('button', { class: 'btn btn-main btn-small', type: 'button', text: 'Retry what I missed', onclick: () => restart(missed) }),
-        el('button', { class: 'btn btn-quiet btn-small', type: 'button', text: 'Retake the whole quiz', onclick: () => restart(questions.map((_, i) => i)) })),
-      missed.length > 0 && el('ol', { class: 'missed' }, ...missed.map(i => el('li', {},
-        el('strong', { text: questions[i].question }),
-        el('span', { text: answerText(questions[i]) }),
-        questions[i].explanation && el('span', { class: 'fine', text: questions[i].explanation })))),
-      historyList(title)));
-    heading.focus({ preventScroll: true });
-  };
-
-  const draw = () => {
-    if (position >= order.length) return drawResult();
-    const index = order[position];
-    const question = questions[index];
-    const picked = picks[index];
-    const right = question.answer[0];
-
-    const dots = el('ol', { class: 'dots', 'aria-label': 'Questions' }, ...order.map((item, i) => {
-      const status = !picks[item] ? '' : picks[item] === questions[item].answer[0] ? 'right' : 'wrong';
-      return el('li', {}, el('button', {
-        type: 'button',
-        class: status && 'is-' + status,
-        'aria-current': i === position ? 'true' : null,
-        'aria-label': `Question ${i + 1}${status ? ', ' + status : ''}`,
-        text: String(i + 1),
-        onclick: () => go(i),
-      }));
-    }));
-
-    const choices = el('ul', { class: 'choices' }, ...question.choices.map((choice, i) => {
-      const letter = LETTERS[i];
-      const mark = picked && (letter === right ? 'right' : letter === picked ? 'wrong' : '');
-      return el('li', {}, el('button', {
-        type: 'button',
-        class: 'choice' + (mark ? ' is-' + mark : ''),
-        disabled: !!picked,
-        onclick: () => pick(letter),
-      },
-      el('b', { text: letter }),
-      el('span', { text: choice.replace(/^[A-D][.):]\s+/i, '') }),
-      mark && el('em', { text: mark === 'right' ? 'Correct' : 'Your pick' })));
-    }));
-
-    const last = position === order.length - 1;
-    const firstOpen = order.findIndex(i => !picks[i]);
-    const nextTarget = !last ? position + 1 : isDone() ? order.length : firstOpen;
-    const nextLabel = isDone() && last ? 'See my score' : last ? 'Go to a skipped one' : picked ? 'Next question' : 'Skip';
-
-    root.replaceChildren(
-      dots,
-      el('div', { class: 'sheet question' },
-        el('div', { class: 'question-top' },
-          el('span', { text: `Question ${position + 1} of ${order.length}` }),
-          Object.keys(picks).length > 0 && el('span', { text: `${correctCount()} right so far` })),
-        el('h2', { class: 'question-text', text: question.question }),
-        choices,
-        picked && el('div', { class: 'why', role: 'status' },
-          el('strong', { text: picked === right ? 'Right.' : `The answer is ${right}.` }),
-          question.explanation ? ' ' + question.explanation : '')),
-      el('div', { class: 'row-between' },
-        el('button', { class: 'btn btn-quiet', type: 'button', disabled: position === 0, onclick: () => go(position - 1) }, icon('prev'), 'Back'),
-        !(last && !picked && firstOpen === position && order.filter(i => !picks[i]).length === 1) && el('button', { class: 'btn ' + (picked ? 'btn-main' : 'btn-quiet'), type: 'button', 'data-next': true, onclick: () => go(nextTarget) }, nextLabel, icon('next'))));
-
-    const current = dots.children[position];
-    dots.scrollLeft = current.offsetLeft - dots.offsetLeft - (dots.clientWidth - current.offsetWidth) / 2;
-  };
-
-  draw();
-  return { pick: letter => position < order.length && order[position] !== undefined && LETTERS.indexOf(letter) < questions[order[position]].choices.length && pick(letter) };
-}
-
-function answerText(question) {
-  return question.choices[LETTERS.indexOf(question.answer[0])] || question.answer;
-}
-
-function saveProgress(title, score, total) {
-  const history = storage.json('progress', []);
-  history.unshift({ title, score, total, date: new Date().toISOString() });
-  storage.set('progress', JSON.stringify(history.slice(0, 100)));
-}
-
-function historyList(title) {
-  const rows = storage.json('progress', []).filter(item => item.title === title).slice(0, 5);
-  if (rows.length < 2) return null;
-  return el('div', { class: 'history' },
-    el('h3', { text: 'Your last tries' }),
-    el('ul', {}, ...rows.map(item => {
-      const bar = el('i');
-      bar.style.width = Math.round((item.score / item.total) * 100) + '%';
-      return el('li', {},
-        el('span', { text: new Date(item.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) }),
-        el('span', { class: 'meter' }, bar),
-        el('b', { text: `${item.score}/${item.total}` }));
-    })));
-}
 
 function emptyNote(text) {
   return el('p', { class: 'sheet empty', text });
@@ -646,6 +390,7 @@ function openStudy(raw, { kind, truncated = false, replace = false }) {
 
   $('study-label').textContent = { own: 'Your reviewer', sample: 'Sample reviewer', shared: 'Shared reviewer' }[kind];
   $('study-title').textContent = data.title;
+  $('bar-title').textContent = data.title;
   document.title = data.title + ' | PrintScr';
   $('study-notice').hidden = !truncated;
   $('study-notice').textContent = truncated ? 'This file was long, so the reviewer covers only the first part. Upload the next chapter as its own file.' : '';
@@ -658,7 +403,7 @@ function openStudy(raw, { kind, truncated = false, replace = false }) {
 
   const hasCards = data.flashcards.length > 0;
   $('shuffle-btn').parentElement.hidden = !hasCards;
-  if (hasCards) studyDeck = createDeck($('study-deck'), data.flashcards, { onScreen: () => state.tab === 'cards' });
+  if (hasCards) studyDeck = createDeck($('study-deck'), data.flashcards);
   else {
     studyDeck = null;
     $('study-deck').replaceChildren(emptyNote('No flashcards came out of this file.'));
@@ -673,8 +418,8 @@ function openStudy(raw, { kind, truncated = false, replace = false }) {
   }
 
   renderTerms(data.keyTerms);
-  selectTab('summary');
   showView('study');
+  selectTab('summary');
   $('study-title').focus({ preventScroll: true });
 
   const entry = { view: 'study' };
@@ -709,46 +454,39 @@ function setAllCards(open) {
   $('all-cards-btn').textContent = open ? 'Hide all cards' : 'Show all cards';
 }
 
+let tabBar = null;
+
 function selectTab(name) {
   state.tab = name;
-  for (const tab of document.querySelectorAll('.tab')) {
-    const active = tab.dataset.tab === name;
-    tab.setAttribute('aria-selected', String(active));
-    tab.tabIndex = active ? 0 : -1;
-    $('panel-' + tab.dataset.tab).hidden = !active;
-  }
+  for (const panel of document.querySelectorAll('.panel')) panel.hidden = panel.id !== 'panel-' + name;
+  tabBar.select(name);
 }
 
 function initStudy() {
-  const tabs = [...document.querySelectorAll('.tab')];
-  for (const tab of tabs) {
-    tab.addEventListener('click', () => {
-      selectTab(tab.dataset.tab);
-      const top = document.querySelector('.panels').getBoundingClientRect().top + window.scrollY - 140;
+  tabBar = createTabBar(document.querySelector('.tabs'), {
+    onSelect: name => {
+      selectTab(name);
+      const top = document.querySelector('.panels').getBoundingClientRect().top + window.scrollY - 150;
       if (window.scrollY > top) window.scrollTo(0, Math.max(0, top));
-    });
-    tab.addEventListener('keydown', event => {
-      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
-      if (!step) return;
-      event.preventDefault();
-      event.stopPropagation();
-      const target = tabs[(tabs.indexOf(tab) + step + tabs.length) % tabs.length];
-      selectTab(target.dataset.tab);
-      target.focus();
-    });
-  }
+    },
+  });
+
+  new IntersectionObserver(([entry]) => {
+    document.body.classList.toggle('title-hidden', !entry.isIntersecting && entry.boundingClientRect.top < 80);
+  }, { rootMargin: '-64px 0px 0px 0px' }).observe($('study-title'));
 
   $('shuffle-btn').addEventListener('click', () => studyDeck && studyDeck.shuffle());
   $('all-cards-btn').addEventListener('click', () => setAllCards($('all-cards').hidden));
   $('new-btn').addEventListener('click', goHome);
+  $('loading-home').addEventListener('click', goHome);
   $('download-btn').addEventListener('click', () => download(state.data));
   $('home-link').addEventListener('click', event => {
     event.preventDefault();
-    if (!state.busy) goHome();
+    goHome();
   });
 
   document.addEventListener('keydown', event => {
-    if (document.body.dataset.view !== 'study' || document.querySelector('dialog[open]')) return;
+    if (currentView() !== 'study' || document.querySelector('dialog[open]')) return;
     if (event.ctrlKey || event.metaKey || event.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName)) return;
     if (state.tab === 'cards' && studyDeck) {
       if (event.key === 'ArrowRight') studyDeck.move(1);
@@ -764,7 +502,7 @@ function initStudy() {
   window.addEventListener('popstate', event => {
     document.title = homeTitle;
     if (event.state && event.state.view === 'study' && state.data) showView('study');
-    else if (!state.busy) {
+    else {
       showView('home');
       renderLast();
     }
@@ -903,7 +641,7 @@ async function removeShared(id, button) {
 }
 
 async function openShared(id, replace = false) {
-  startLoading('Opening the reviewer', '');
+  startLoading('Opening the reviewer', '', false);
   try {
     const res = await fetch('/api/study/' + encodeURIComponent(id));
     const json = await res.json();
@@ -924,14 +662,14 @@ async function initSample() {
     document.querySelector('.try').hidden = true;
     return;
   }
-  createDeck($('try-deck'), sample.flashcards.slice(0, 5), { onScreen: () => false });
+  createDeck($('try-deck'), sample.flashcards.slice(0, 5));
   $('sample-btn').addEventListener('click', () => openStudy(sample, { kind: 'sample' }));
 }
 
 const homeTitle = document.title;
 
 initTheme();
-initDialogs();
+for (const dialog of document.querySelectorAll('dialog')) setUpSheet(dialog);
 initKey();
 initUpload();
 initLast();
