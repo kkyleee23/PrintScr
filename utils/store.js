@@ -137,7 +137,7 @@ async function hit(bucket, windowSeconds) {
 }
 
 async function isUp() {
-  if (!REMOTE) return false;
+  if (!REMOTE) return true;
   try {
     return (await command(['PING'])) === 'PONG';
   } catch (err) {
@@ -146,4 +146,4 @@ async function isUp() {
   }
 }
 
-module.exports = { putShare, getShare, deleteShare, listPublic, hit, isUp };
+module.exports = { putShare, getShare, deleteShare, listPublic, hit, isUp, isRemote: () => REMOTE };

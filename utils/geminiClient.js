@@ -1,4 +1,5 @@
 const Groq = require('groq-sdk');
+const { normalizeReview } = require('./review');
 
 const DEFAULT_TEXT_MODEL = 'openai/gpt-oss-120b';
 const DEFAULT_VISION_MODEL = 'qwen/qwen3.8-27b';
@@ -69,17 +70,17 @@ async function generateReview(parseResults, apiKey) {
       : results[0].text;
     userContent = `Below is the EXACT text extracted from the student's uploaded document(s). Generate a complete study review using ONLY the information in these documents. Do not add anything from outside knowledge.\n\n---\n${combined}\n---`;
   } else {
-    const visionResult = results.find(r => r.type === 'vision');
+    const images = results.filter(r => r.type === 'vision');
     const textResults = results.filter(r => r.type === 'text');
     const extra = textResults.length > 0
       ? '\n\nAdditional text from uploaded documents:\n' + textResults.map((r, i) => `=== DOC ${i + 1} ===\n${r.text}`).join('\n\n')
       : '';
     userContent = [
-      {
+      ...images.map(image => ({
         type: 'image_url',
-        image_url: { url: `data:${visionResult.mediaType};base64,${visionResult.base64}` },
-      },
-      { type: 'text', text: `Generate a complete study review based on this document/image.${extra}` },
+        image_url: { url: `data:${image.mediaType};base64,${image.base64}` },
+      })),
+      { type: 'text', text: `Generate a complete study review based on ${images.length > 1 ? 'these images' : 'this image'}.${extra}` },
     ];
   }
 
@@ -128,8 +129,7 @@ async function generateReview(parseResults, apiKey) {
     throw new Error('Could not parse review data from the AI response. Please try again.');
   }
 
-  validateReviewData(data);
-  return data;
+  return normalizeReview(data);
 }
 
 async function callWithFailover(keys, request) {
@@ -196,13 +196,6 @@ function describeGroqError(err, model, isText) {
     return 'The vision model could not read that image. Try a clearer PNG or JPEG.';
   }
   return text || 'The AI request failed. Please try again.';
-}
-
-function validateReviewData(data) {
-  const required = ['title', 'summary', 'keyTerms', 'flashcards', 'practiceQuestions'];
-  for (const key of required) {
-    if (!data[key]) throw new Error(`AI response was missing field: ${key}. Please try again.`);
-  }
 }
 
 module.exports = { generateReview };

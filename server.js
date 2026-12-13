@@ -223,7 +223,7 @@ app.post('/api/analyze', burstLimiter, upload.array('file', 2), async (req, res)
         ? 'Groq did not accept your API key. Check it, or paste a new one under API key.'
         : 'The shared key is not working right now. Add your own free Groq key under API key and try again.';
     } else if (message.includes('rate_limit')) {
-      message = 'You have hit the rate limit. Wait a moment and try again.';
+      message = 'Too many uploads at once. Wait about a minute, then try again.';
     }
 
     const status = message.includes('not supported') || message.includes('Unsupported') ? 400 : 500;
@@ -330,10 +330,12 @@ app.get('/api/library', readLimiter, async (_req, res, next) => {
 });
 
 app.get('/api/config', async (_req, res) => {
+  const sharing = await store.isUp();
   res.json({
     hasServerKey: !SHARED_KEY_DISABLED && SHARED_KEYS.length > 0,
     maxUploadBytes: MAX_UPLOAD_BYTES,
-    durableShares: await store.isUp(),
+    sharing,
+    durableShares: sharing && store.isRemote(),
     expiryOptions: Object.keys(TTL_OPTIONS),
   });
 });

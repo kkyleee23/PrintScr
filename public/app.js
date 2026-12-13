@@ -1,930 +1,952 @@
 'use strict';
 
-const API_KEY_STORAGE = 'sf_gemini_key';
-const THEME_STORAGE = 'ps_theme';
-const PROGRESS_STORAGE = 'ps_progress';
-const OWNED_STORAGE = 'ps_owned';
+const STORE = {
+  key: 'sf_gemini_key',
+  theme: 'ps_theme',
+  progress: 'ps_progress',
+  owned: 'ps_owned',
+  last: 'ps_last',
+};
 
-const COMPRESS_TIP = 'Too big? Shrink it with <a href="https://www.ilovepdf.com/compress_pdf" target="_blank" rel="noopener noreferrer">iLovePDF’s free compressor</a>, then upload the smaller file.';
+const MAX_FILES = 2;
+const READABLE = ['.pdf', '.docx', '.xlsx', '.pptx', '.jpg', '.jpeg', '.png', '.gif', '.webp'];
+const OLD_OFFICE = { '.doc': '.docx', '.xls': '.xlsx', '.ppt': '.pptx' };
+const IMAGE_MAX_SIDE = 2000;
+const IMAGE_MAX_BYTES = 1.5 * 1024 * 1024;
+const LETTERS = ['A', 'B', 'C', 'D'];
 
-function getApiKey() {
-  return localStorage.getItem(API_KEY_STORAGE) || '';
+const $ = id => document.getElementById(id);
+
+const config = {
+  hasServerKey: false,
+  maxUploadBytes: 4 * 1024 * 1024,
+  sharing: false,
+  expiryOptions: ['1d', '7d', '30d', 'never'],
+};
+
+const state = { files: [], data: null, kind: 'own', tab: 'summary', busy: false };
+
+const storage = {
+  get(name) {
+    try { return localStorage.getItem(STORE[name]); } catch { return null; }
+  },
+  set(name, value) {
+    try { localStorage.setItem(STORE[name], value); } catch {}
+  },
+  remove(name) {
+    try { localStorage.removeItem(STORE[name]); } catch {}
+  },
+  json(name, empty) {
+    try { return JSON.parse(this.get(name)) || empty; } catch { return empty; }
+  },
+};
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [name, value] of Object.entries(props)) {
+    if (value === null || value === undefined || value === false) continue;
+    if (name === 'text') node.textContent = value;
+    else if (name.startsWith('on')) node.addEventListener(name.slice(2), value);
+    else if (value === true) node.setAttribute(name, '');
+    else node.setAttribute(name, value);
+  }
+  node.append(...children.filter(Boolean));
+  return node;
 }
 
-function saveApiKey(key) {
-  localStorage.setItem(API_KEY_STORAGE, key.trim());
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', '#i-' + name);
+  svg.append(use);
+  return svg;
 }
 
-let serverHasKey = false;
-let maxUploadBytes = 25 * 1024 * 1024;
-let durableShares = false;
-let expiryOptions = ['1d', '7d', '30d', 'never'];
+function formatBytes(bytes) {
+  if (bytes < 1024 * 1024) return Math.max(1, Math.round(bytes / 1024)) + ' KB';
+  return (bytes / (1024 * 1024)).toFixed(1).replace(/\.0$/, '') + ' MB';
+}
+
+function plural(count, word) {
+  return count + ' ' + word + (count === 1 ? '' : 's');
+}
+
+const ownKey = () => storage.get('key') || '';
+
+function showView(name) {
+  for (const view of ['home', 'loading', 'study']) $('view-' + view).hidden = view !== name;
+  document.body.dataset.view = name;
+  window.scrollTo(0, 0);
+}
+
+function goHome() {
+  showView('home');
+  renderLast();
+  if (history.state && history.state.view === 'study') history.back();
+  else if (location.search) history.replaceState(null, '', '/');
+}
+
+function initTheme() {
+  const button = $('theme-btn');
+  const label = () => {
+    const dark = document.documentElement.dataset.theme === 'dark';
+    button.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
+  };
+  button.addEventListener('click', () => {
+    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    window.setTheme(next);
+    storage.set('theme', next);
+    label();
+  });
+  label();
+}
 
 async function loadConfig() {
   try {
     const res = await fetch('/api/config');
-    const json = await res.json();
-    serverHasKey = !!json.hasServerKey;
-    if (json.maxUploadBytes) maxUploadBytes = json.maxUploadBytes;
-    durableShares = !!json.durableShares;
-    if (Array.isArray(json.expiryOptions) && json.expiryOptions.length > 0) expiryOptions = json.expiryOptions;
-  } catch {
-    serverHasKey = false;
-  }
+    if (res.ok) Object.assign(config, await res.json());
+  } catch {}
+  $('limit-text').textContent = `Up to ${MAX_FILES} files, ${formatBytes(config.maxUploadBytes)} total`;
+  $('library-btn').hidden = !config.sharing;
+  for (const option of $('share-expiry').options) option.hidden = !config.expiryOptions.includes(option.value);
+  renderKeyState();
 }
 
-function applyKeyMode() {
-  $('setup-title').textContent = serverHasKey ? 'Use Your Own Groq API Key' : 'Get Your Free Groq API Key';
-  $('setup-shared-note').classList.toggle('hidden', !serverHasKey);
-  $('setup-own-key-note').classList.toggle('hidden', serverHasKey);
-  if (serverHasKey) $('setup-close').classList.remove('hidden');
+function renderKeyState() {
+  const saved = !!ownKey();
+  $('key-btn-label').textContent = saved ? 'Key saved' : 'API key';
+  $('key-strip-btn').textContent = saved ? 'Change' : 'Add my key';
+  $('key-strip-text').textContent = saved
+    ? 'Using your own Groq key.'
+    : config.hasServerKey
+      ? 'Everyone shares one key here, and it has an hourly limit. Your own is free and skips the wait.'
+      : 'You need your own Groq key to start. It is free.';
+  $('key-intro').textContent = config.hasServerKey
+    ? 'You can upload without one. The shared key has an hourly limit for everyone, so your own key is the surer way to study the night before an exam.'
+    : 'The shared key is off right now, so you need your own to make a reviewer. It is free and takes about two minutes.';
+  $('key-remove').hidden = !saved;
 }
 
-function applyLimits() {
-  const hint = $('drop-zone-sub');
-  if (hint) {
-    hint.textContent = `Up to 2 files, ${formatBytes(maxUploadBytes)} total`;
-  }
-  const note = $('share-note');
-  if (note) {
-    note.textContent = durableShares
-      ? 'Links stay live until they expire. You can remove your own sets from the library at any time.'
-      : 'No shared storage is configured, so links only last while this server instance is warm.';
-  }
-  const expirySelect = $('share-expiry');
-  if (expirySelect) {
-    for (const option of [...expirySelect.options]) {
-      option.hidden = !expiryOptions.includes(option.value);
-    }
-  }
+function openKeyDialog() {
+  $('key-input').value = ownKey();
+  $('key-error').hidden = true;
+  renderKeyState();
+  $('key-dialog').showModal();
 }
 
-function initSetupModal() {
-  const modal       = $('setup-modal');
-  const closeBtn    = $('setup-close');
-  const saveBtn     = $('save-key-btn');
-  const input       = $('api-key-input');
-  const toggleBtn   = $('toggle-key-visibility');
-  const setupError  = $('setup-error');
-  const settingsBtn = $('settings-btn');
+function initKey() {
+  const input = $('key-input');
+  const show = $('key-show');
 
-  toggleBtn.addEventListener('click', () => {
-    const isPassword = input.type === 'password';
-    input.type = isPassword ? 'text' : 'password';
-    toggleBtn.textContent = isPassword ? 'Hide' : 'Show';
+  for (const id of ['key-btn', 'key-strip-btn', 'error-key']) $(id).addEventListener('click', openKeyDialog);
+
+  show.addEventListener('click', () => {
+    const reveal = input.type === 'password';
+    input.type = reveal ? 'text' : 'password';
+    show.textContent = reveal ? 'Hide' : 'Show';
+    show.setAttribute('aria-pressed', String(reveal));
   });
 
-  saveBtn.addEventListener('click', () => {
+  $('key-form').addEventListener('submit', event => {
+    event.preventDefault();
     const key = input.value.trim();
-    if (!key && serverHasKey) {
-      localStorage.removeItem(API_KEY_STORAGE);
-      hideModal();
-      updateSettingsBtn();
-      return;
-    }
-    if (!key || !key.startsWith('gsk_')) {
-      setupError.textContent = 'Please enter a valid Groq API key (starts with gsk_).';
-      setupError.classList.remove('hidden');
-      input.classList.add('input-error');
-      return;
-    }
-    setupError.classList.add('hidden');
-    input.classList.remove('input-error');
-    saveApiKey(key);
-    hideModal();
-    updateSettingsBtn();
+    const valid = /^gsk_\S{8,}$/.test(key);
+    $('key-error').hidden = valid;
+    input.toggleAttribute('aria-invalid', !valid);
+    if (!valid) return input.focus();
+    storage.set('key', key);
+    hideError();
+    renderKeyState();
+    $('key-dialog').close();
   });
 
-  input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') saveBtn.click();
-  });
-
-  closeBtn.addEventListener('click', hideModal);
-  modal.addEventListener('click', (e) => {
-    if (e.target === modal && getApiKey()) hideModal();
-  });
-
-  settingsBtn.addEventListener('click', () => {
-    input.value = getApiKey();
-    setupError.classList.add('hidden');
-    input.classList.remove('input-error');
-    closeBtn.classList.remove('hidden');
-    showModal();
+  $('key-remove').addEventListener('click', () => {
+    storage.remove('key');
+    input.value = '';
+    renderKeyState();
+    $('key-dialog').close();
   });
 }
 
-function showModal() {
-  $('setup-modal').classList.remove('hidden');
-}
-
-function hideModal() {
-  $('setup-modal').classList.add('hidden');
-}
-
-function updateSettingsBtn() {
-  const indicator = $('settings-btn').querySelector('.key-set-check');
-  if (indicator) indicator.style.display = getApiKey() ? 'inline' : 'none';
-}
-
-const state = {
-  files: [],
-  data: null,
-  card: 0,
-  cardFlipped: false,
-  gridVisible: false,
-  quizIndex: 0,
-  quizAnswers: {},
-  quizRevealed: {},
-  activeTab: 'summary',
-};
-
-const $ = (id) => document.getElementById(id);
-const dropZone        = $('drop-zone');
-const fileInput       = $('file-input');
-const fileInfo        = $('file-info');
-const fileChips       = $('file-chips');
-const analyzeBtn      = $('analyze-btn');
-const errorBanner     = $('error-banner');
-const errorText       = $('error-text');
-const loadingMsg      = $('loading-message');
-const uploadSection   = $('upload-section');
-const loadingSection  = $('loading-section');
-const resultsSection  = $('results-section');
-const resultsTitle    = $('results-title');
-const newFileBtn      = $('new-file-btn');
-const downloadBtn     = $('download-btn');
-const summaryContent  = $('summary-content');
-const cardFrontText   = $('card-front-text');
-const cardBackText    = $('card-back-text');
-const cardCounter     = $('card-counter');
-const prevCardBtn     = $('prev-card');
-const nextCardBtn     = $('next-card');
-const flashcard       = $('flashcard');
-const cardProgressFill  = $('card-progress-fill');
-const toggleGridBtn   = $('toggle-grid');
-const flashcardGrid   = $('flashcard-grid');
-const quizContainer   = $('quiz-container');
-const quizCounter     = $('quiz-counter');
-const quizScore       = $('quiz-score');
-const scoreDisplay    = $('score-display');
-const prevQuestionBtn = $('prev-question');
-const nextQuestionBtn = $('next-question');
-const quizSummary     = $('quiz-summary');
-const finalCorrect    = $('final-correct');
-const finalTotal      = $('final-total');
-const retakeQuizBtn   = $('retake-quiz');
-const keytermsContent = $('keyterms-content');
-const termsSearch     = $('terms-search');
-const termsCount      = $('terms-count');
-
-function initUpload() {
-  dropZone.addEventListener('click', () => fileInput.click());
-  dropZone.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' || e.key === ' ') fileInput.click();
-  });
-  dropZone.addEventListener('dragover', (e) => {
-    e.preventDefault();
-    dropZone.classList.add('drag-over');
-  });
-  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
-  dropZone.addEventListener('drop', (e) => {
-    e.preventDefault();
-    dropZone.classList.remove('drag-over');
-    const dropped = Array.from(e.dataTransfer.files);
-    if (dropped.length > 0) handleFileSelect(dropped);
-  });
-  fileInput.addEventListener('change', () => {
-    if (fileInput.files.length > 0) handleFileSelect(Array.from(fileInput.files));
-  });
-  analyzeBtn.addEventListener('click', handleAnalyze);
-}
-
-function handleFileSelect(newFiles) {
-  const ALLOWED_EXT = ['.pdf', '.docx', '.xlsx', '.xls', '.pptx', '.ppt', '.jpg', '.jpeg', '.png', '.gif', '.webp'];
-
-  for (const file of newFiles) {
-    if (state.files.length >= 2) {
-      showError('Maximum 2 files allowed. Remove a file to add another.');
-      break;
-    }
-    const ext = file.name.slice(file.name.lastIndexOf('.')).toLowerCase();
-    if (!ALLOWED_EXT.includes(ext)) {
-      showError(`"${file.name}": file type not supported. Please upload PDF, DOCX, PPTX, XLSX, or an image.`);
-      continue;
-    }
-    if (file.size > maxUploadBytes) {
-      showError(`"${file.name}" is ${formatBytes(file.size)}, over the ${formatBytes(maxUploadBytes)} limit.`, COMPRESS_TIP);
-      continue;
-    }
-    const combined = state.files.reduce((sum, f) => sum + f.size, 0) + file.size;
-    if (combined > maxUploadBytes) {
-      showError(`Those files come to ${formatBytes(combined)}, over the ${formatBytes(maxUploadBytes)} limit.`, COMPRESS_TIP);
-      continue;
-    }
-    state.files.push(file);
-  }
-
-  fileInput.value = '';
-  renderFileChips();
-  if (state.files.length > 0) hideError();
-  analyzeBtn.disabled = state.files.length === 0;
-}
-
-function renderFileChips() {
-  if (state.files.length === 0) {
-    fileInfo.classList.add('hidden');
-    fileChips.innerHTML = '';
-    return;
-  }
-  fileInfo.classList.remove('hidden');
-  fileChips.innerHTML = state.files.map((f, i) => `
-    <div class="file-chip">
-      <span class="file-chip-icon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 2h5.5L12 4.5V14H4V2z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M9.5 2v3H12" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><line x1="6" y1="7.5" x2="10" y2="7.5" stroke="currentColor" stroke-width="1"/><line x1="6" y1="9.5" x2="10" y2="9.5" stroke="currentColor" stroke-width="1"/><line x1="6" y1="11.5" x2="8.5" y2="11.5" stroke="currentColor" stroke-width="1"/></svg></span>
-      <span class="file-chip-name">${escHtml(f.name)}</span>
-      <span class="file-chip-size">${formatBytes(f.size)}</span>
-      <button class="file-chip-remove" data-index="${i}" aria-label="Remove file">&times;</button>
-    </div>
-  `).join('');
-  fileChips.querySelectorAll('.file-chip-remove').forEach(btn => {
-    btn.addEventListener('click', () => {
-      state.files.splice(parseInt(btn.dataset.index), 1);
-      renderFileChips();
-      analyzeBtn.disabled = state.files.length === 0;
+function initDialogs() {
+  for (const dialog of document.querySelectorAll('dialog')) {
+    dialog.addEventListener('click', event => {
+      if (event.target === dialog) dialog.close();
     });
-  });
-}
-
-function resetFile() {
-  state.files = [];
-  fileInput.value = '';
-  renderFileChips();
-  analyzeBtn.disabled = true;
-  hideError();
-}
-
-async function handleAnalyze() {
-  if (state.files.length === 0) return;
-
-  const apiKey = getApiKey();
-  if (!apiKey && !serverHasKey) {
-    showModal();
-    return;
-  }
-
-  hideError();
-  showSection('loading');
-  setLoadingMessage('Reading your file\u2026');
-
-  const formData = new FormData();
-  state.files.forEach(f => formData.append('file', f));
-
-  const msgTimer = setTimeout(() => setLoadingMessage('Generating your study review\u2026'), 4000);
-
-  try {
-    const res = await fetch('/api/analyze', {
-      method: 'POST',
-      headers: apiKey ? { 'x-api-key': apiKey } : {},
-      body: formData,
-    });
-
-    clearTimeout(msgTimer);
-    const json = await res.json();
-
-    if (!res.ok || !json.success) {
-      showSection('upload');
-      showError(json.error || 'Something went wrong. Please try again.');
-      return;
-    }
-
-    state.data = json.data;
-    state.files = [];
-    renderFileChips();
-    state.card = 0;
-    state.cardFlipped = false;
-    state.gridVisible = false;
-    state.quizIndex = 0;
-    state.quizAnswers = {};
-    state.quizRevealed = {};
-
-    renderResults(json.data);
-    const notice = $('truncation-notice');
-    if (notice) {
-      notice.textContent = json.truncated
-        ? 'Only the first part of this document fitted in one request, so the reviewer covers that section.'
-        : '';
-      notice.classList.toggle('hidden', !json.truncated);
-    }
-    showSection('results');
-  } catch {
-    clearTimeout(msgTimer);
-    showSection('upload');
-    showError('Could not connect to the server. Make sure it is running.');
   }
 }
 
-function showSection(name) {
-  [uploadSection, loadingSection, resultsSection].forEach(s => {
-    s.classList.remove('active');
-    s.classList.add('hidden');
-  });
-
-  if (name === 'upload')  { uploadSection.classList.add('active');  uploadSection.classList.remove('hidden'); }
-  if (name === 'loading') { loadingSection.classList.add('active'); loadingSection.classList.remove('hidden'); }
-  if (name === 'results') { resultsSection.classList.add('active'); resultsSection.classList.remove('hidden'); }
-}
-
-function setLoadingMessage(msg) {
-  loadingMsg.textContent = msg;
-}
-
-function showError(msg, tip) {
-  errorText.textContent = msg;
-  const tipEl = $('error-tip');
-  if (tipEl) {
-    tipEl.innerHTML = tip || '';
-    tipEl.classList.toggle('hidden', !tip);
-  }
-  errorBanner.classList.remove('hidden');
+function showError(message, { tip = null, offerKey = false } = {}) {
+  $('error-text').textContent = message;
+  $('error-tip').replaceChildren(...(tip ? [tip] : []));
+  $('error-tip').hidden = !tip;
+  $('error-key').hidden = !offerKey;
+  $('error').hidden = false;
 }
 
 function hideError() {
-  errorBanner.classList.add('hidden');
-  const tipEl = $('error-tip');
-  if (tipEl) tipEl.classList.add('hidden');
+  $('error').hidden = true;
 }
 
-function bind(el, event, handler) {
-  if (!el) return;
-  const slot = '__bound_' + event;
-  if (el[slot]) el.removeEventListener(event, el[slot]);
-  el[slot] = handler;
-  el.addEventListener(event, handler);
+function compressTip() {
+  return el('span', {},
+    'For a PDF, ',
+    el('a', { href: 'https://www.ilovepdf.com/compress_pdf', target: '_blank', rel: 'noopener noreferrer', text: 'iLovePDF can shrink it for free' }),
+    '. Then upload the smaller file.');
 }
 
-function ownedSets() {
-  try { return JSON.parse(localStorage.getItem(OWNED_STORAGE) || '{}'); } catch { return {}; }
-}
+const extensionOf = name => (name.includes('.') ? name.slice(name.lastIndexOf('.')).toLowerCase() : '');
 
-function rememberOwnership(id, token) {
-  const owned = ownedSets();
-  owned[id] = token;
-  localStorage.setItem(OWNED_STORAGE, JSON.stringify(owned));
-}
-
-function forgetOwnership(id) {
-  const owned = ownedSets();
-  delete owned[id];
-  localStorage.setItem(OWNED_STORAGE, JSON.stringify(owned));
-}
-
-function expiryLabel(set) {
-  if (!set.expiresAt) return 'Never expires';
-  const ms = Date.parse(set.expiresAt) - Date.now();
-  if (ms <= 0) return 'Expired';
-  const days = Math.floor(ms / 86400000);
-  if (days >= 1) return 'Expires in ' + days + ' day' + (days === 1 ? '' : 's');
-  const hours = Math.max(1, Math.floor(ms / 3600000));
-  return 'Expires in ' + hours + ' hour' + (hours === 1 ? '' : 's');
-}
-
-function renderResults(data) {
-  resultsTitle.textContent = data.title || 'Study Review';
-  renderSummary(data.summary);
-  renderFlashcards(data.flashcards);
-  renderQuiz(data.practiceQuestions);
-  renderKeyTerms(data.keyTerms);
-  switchTab('summary');
-
-  downloadBtn.onclick = () => downloadReview(data);
-}
-
-function downloadReview(data) {
-  const lines = [];
-  lines.push(`STUDY REVIEW: ${data.title || 'Untitled'}`);
-  lines.push('='.repeat(60));
-  lines.push('');
-
-  lines.push('SUMMARY');
-  lines.push('-'.repeat(40));
-  lines.push(data.summary || '');
-  lines.push('');
-
-  if (data.keyTerms && data.keyTerms.length > 0) {
-    lines.push('KEY TERMS');
-    lines.push('-'.repeat(40));
-    data.keyTerms.forEach(t => {
-      lines.push(`${t.term}`);
-      lines.push(`  ${t.definition}`);
-      lines.push('');
-    });
+async function prepareImage(file) {
+  const ext = extensionOf(file.name);
+  const readable = READABLE.includes(ext);
+  if (ext === '.gif') return file;
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  } catch {
+    if (readable) return file;
+    throw new Error(`This browser cannot open "${file.name}". Save it as a JPG or PNG and try again.`);
   }
-
-  if (data.flashcards && data.flashcards.length > 0) {
-    lines.push('FLASHCARDS');
-    lines.push('-'.repeat(40));
-    data.flashcards.forEach((c, i) => {
-      lines.push(`Q${i + 1}: ${c.front}`);
-      lines.push(`A: ${c.back}`);
-      if (c.detail) lines.push(`   ${c.detail}`);
-      lines.push('');
-    });
+  const scale = Math.min(1, IMAGE_MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+  if (readable && scale === 1 && file.size <= IMAGE_MAX_BYTES) {
+    bitmap.close();
+    return file;
   }
-
-  if (data.practiceQuestions && data.practiceQuestions.length > 0) {
-    lines.push('PRACTICE QUIZ (15 Items)');
-    lines.push('-'.repeat(40));
-    data.practiceQuestions.forEach((q, i) => {
-      lines.push(`${i + 1}. ${q.question}`);
-      if (q.choices) q.choices.forEach(ch => lines.push(`   ${ch}`));
-      lines.push(`   Answer: ${q.answer}`);
-      if (q.explanation) lines.push(`   ${q.explanation}`);
-      lines.push('');
-    });
-  }
-
-  const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${(data.title || 'study-review').replace(/[^a-z0-9]/gi, '_').toLowerCase()}.txt`;
-  a.click();
-  URL.revokeObjectURL(url);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#fff';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+  if (!blob) return file;
+  const base = file.name.replace(/\.[^.]*$/, '') || 'photo';
+  return new File([blob], base + '.jpg', { type: 'image/jpeg' });
 }
 
-function renderSummary(text) {
-  if (!text) { summaryContent.innerHTML = '<p>No summary available.</p>'; return; }
-  const paragraphs = text.split(/\n+/).filter(p => p.trim());
-  summaryContent.innerHTML = paragraphs.map(p => `<p>${escHtml(p)}</p>`).join('');
-}
-
-function renderFlashcards(cards) {
-  if (!cards || cards.length === 0) return;
-
-  const cardDetailText = $('card-detail-text');
-
-  function update() {
-    const c = cards[state.card];
-    cardFrontText.textContent = c.front;
-    cardBackText.textContent = c.back;
-    if (cardDetailText) {
-      cardDetailText.textContent = c.detail || '';
-      cardDetailText.style.display = c.detail ? '' : 'none';
+async function addFiles(list) {
+  hideError();
+  for (const original of list) {
+    if (state.files.length >= MAX_FILES) {
+      showError(`You can upload ${MAX_FILES} files at a time. Remove one to add another.`);
+      break;
     }
-    cardCounter.textContent = `Card ${state.card + 1} of ${cards.length}`;
-    cardProgressFill.style.width = `${((state.card + 1) / cards.length) * 100}%`;
-    prevCardBtn.disabled = state.card === 0;
-    nextCardBtn.disabled = state.card === cards.length - 1;
-    flashcard.classList.remove('flipped');
-    state.cardFlipped = false;
-  }
-
-  update();
-
-  bind(flashcard, 'click', () => {
-    state.cardFlipped = !state.cardFlipped;
-    flashcard.classList.toggle('flipped', state.cardFlipped);
-  });
-
-  bind(flashcard, 'keydown', (e) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      state.cardFlipped = !state.cardFlipped;
-      flashcard.classList.toggle('flipped', state.cardFlipped);
+    const ext = extensionOf(original.name);
+    if (OLD_OFFICE[ext]) {
+      showError(`"${original.name}" is in an older Office format. Open it, save it as ${OLD_OFFICE[ext]}, and upload that.`);
+      continue;
     }
-  });
-
-  bind(prevCardBtn, 'click', () => {
-    if (state.card > 0) { state.card--; update(); }
-  });
-
-  bind(nextCardBtn, 'click', () => {
-    if (state.card < cards.length - 1) { state.card++; update(); }
-  });
-
-  bind(toggleGridBtn, 'click', () => {
-    state.gridVisible = !state.gridVisible;
-    if (state.gridVisible) {
-      flashcardGrid.innerHTML = cards.map((c, i) => `
-        <div class="grid-card" data-index="${i}">
-          <div class="grid-card-q">${escHtml(c.front)}</div>
-          <div class="grid-card-a">${escHtml(c.back)}</div>
-          ${c.detail ? `<div class="grid-card-detail">${escHtml(c.detail)}</div>` : ''}
-        </div>
-      `).join('');
-      flashcardGrid.classList.remove('hidden');
-      toggleGridBtn.textContent = 'Hide Grid View';
-    } else {
-      flashcardGrid.classList.add('hidden');
-      toggleGridBtn.textContent = 'View All Cards';
+    const isImage = original.type.startsWith('image/');
+    if (!READABLE.includes(ext) && !isImage) {
+      showError(`"${original.name}" is not a file PrintScr can read. Use a PDF, DOCX, PPTX, XLSX or a photo.`);
+      continue;
     }
-  });
-}
-
-function renderQuiz(questions) {
-  if (!questions || questions.length === 0) {
-    quizContainer.innerHTML = '<p style="color:var(--text-muted)">No practice questions available.</p>';
-    return;
-  }
-
-  function renderQuestion(idx) {
-    const q = questions[idx];
-    quizCounter.textContent = `Question ${idx + 1} of ${questions.length}`;
-    prevQuestionBtn.disabled = idx === 0;
-    nextQuestionBtn.disabled = idx === questions.length - 1;
-
-    const answered = state.quizAnswers[idx];
-    const revealed = state.quizRevealed[idx];
-
-    let choicesHtml = '';
-    if (q.type === 'multiple_choice' && q.choices) {
-      const letters = ['A', 'B', 'C', 'D'];
-      choicesHtml = `<ul class="choices-list">` +
-        q.choices.map((choice, ci) => {
-          const letter = letters[ci];
-          let labelClass = '';
-          if (answered) {
-            if (letter === q.answer) labelClass = 'correct';
-            else if (answered.selected === letter && letter !== q.answer) labelClass = 'incorrect';
-          }
-          return `
-            <li class="choice-item">
-              <label class="${labelClass}">
-                <input type="radio" name="q${idx}" value="${letter}" ${answered ? 'disabled' : ''} ${answered && answered.selected === letter ? 'checked' : ''} />
-                ${escHtml(choice)}
-              </label>
-            </li>
-          `;
-        }).join('') +
-        `</ul>`;
-
-      if (!answered) {
-        choicesHtml += `<button class="btn btn-secondary reveal-btn" data-type="mc" data-idx="${idx}">Check Answer</button>`;
-      }
-    } else {
-      choicesHtml = `
-        <textarea class="short-answer-input" placeholder="Write your answer here…" ${revealed ? 'disabled' : ''}></textarea>
-        ${!revealed ? `<button class="btn btn-secondary reveal-btn" data-type="sa" data-idx="${idx}">Reveal Answer</button>` : ''}
-      `;
-    }
-
-    const explanationHtml = (answered || revealed) ? `
-      <div class="answer-reveal visible">
-        <div class="answer-reveal-label">Answer</div>
-        <div class="answer-reveal-text">${escHtml(q.answer)}</div>
-        ${q.explanation ? `<div class="explanation-text">${escHtml(q.explanation)}</div>` : ''}
-      </div>
-    ` : `<div class="answer-reveal"></div>`;
-
-    quizContainer.innerHTML = `
-      <div class="question-num">Question ${idx + 1}</div>
-      <p class="question-text">${escHtml(q.question)}</p>
-      ${choicesHtml}
-      ${explanationHtml}
-    `;
-
-    const checkBtn = quizContainer.querySelector('.reveal-btn[data-type="mc"]');
-    if (checkBtn) {
-      checkBtn.addEventListener('click', () => {
-        const selected = quizContainer.querySelector(`input[name="q${idx}"]:checked`);
-        if (!selected) return;
-        const correct = selected.value === q.answer;
-        state.quizAnswers[idx] = { selected: selected.value, correct };
-        updateScore(questions);
-        renderQuestion(idx);
-      });
-    }
-
-    const revealBtn = quizContainer.querySelector('.reveal-btn[data-type="sa"]');
-    if (revealBtn) {
-      revealBtn.addEventListener('click', () => {
-        state.quizRevealed[idx] = true;
-        renderQuestion(idx);
-      });
-    }
-
-    const doneCount = Object.keys(state.quizAnswers).length + Object.keys(state.quizRevealed).length;
-    if (doneCount >= questions.length) {
-      quizSummary.classList.remove('hidden');
-      const correct = Object.values(state.quizAnswers).filter(a => a.correct).length;
-      finalCorrect.textContent = correct;
-      finalTotal.textContent = questions.length;
-      if (state.data && state.data.title) {
-        saveProgress(state.data.title, correct, questions.length);
-        renderProgressHistory(state.data.title);
+    let file = original;
+    if (isImage) {
+      try {
+        file = await prepareImage(original);
+      } catch (err) {
+        showError(err.message);
+        continue;
       }
     }
+    const total = state.files.reduce((sum, item) => sum + item.size, 0) + file.size;
+    if (total > config.maxUploadBytes) {
+      const what = state.files.length > 0 ? `Together those files are ${formatBytes(total)}` : `"${file.name}" is ${formatBytes(file.size)}`;
+      showError(`${what}. The limit is ${formatBytes(config.maxUploadBytes)}.`, { tip: compressTip() });
+      continue;
+    }
+    if (state.files.length < MAX_FILES) state.files.push(file);
   }
+  renderFiles();
+}
 
-  function updateScore(questions) {
-    const correct = Object.values(state.quizAnswers).filter(a => a.correct).length;
-    quizScore.classList.remove('hidden');
-    scoreDisplay.textContent = `${correct}/${questions.length}`;
+function renderFiles() {
+  $('file-list').replaceChildren(...state.files.map((file, index) =>
+    el('li', {},
+      icon('file'),
+      el('span', { class: 'file-name', text: file.name }),
+      el('span', { class: 'file-size', text: formatBytes(file.size) }),
+      el('button', {
+        class: 'icon-btn',
+        type: 'button',
+        'aria-label': 'Remove ' + file.name,
+        onclick: () => {
+          state.files.splice(index, 1);
+          renderFiles();
+        },
+      }, icon('close')))));
+  $('analyze-btn').disabled = state.files.length === 0;
+}
+
+function initUpload() {
+  const zone = $('drop-zone');
+  const input = $('file-input');
+
+  input.addEventListener('change', async () => {
+    const files = [...input.files];
+    input.value = '';
+    await addFiles(files);
+  });
+
+  const overHome = event => document.body.dataset.view === 'home' && event.dataTransfer && [...event.dataTransfer.types].includes('Files');
+
+  document.addEventListener('dragover', event => {
+    if (!overHome(event)) return;
+    event.preventDefault();
+    zone.classList.add('is-over');
+  });
+  document.addEventListener('dragleave', event => {
+    if (!event.relatedTarget) zone.classList.remove('is-over');
+  });
+  document.addEventListener('drop', event => {
+    if (!overHome(event)) return;
+    event.preventDefault();
+    zone.classList.remove('is-over');
+    addFiles([...event.dataTransfer.files]);
+  });
+
+  document.addEventListener('paste', event => {
+    if (document.body.dataset.view !== 'home' || document.querySelector('dialog[open]')) return;
+    const files = [...(event.clipboardData ? event.clipboardData.files : [])];
+    if (files.length === 0) return;
+    event.preventDefault();
+    addFiles(files.map(file => (file.name === 'image.png' ? new File([file], 'screenshot.png', { type: file.type }) : file)));
+  });
+
+  $('analyze-btn').addEventListener('click', analyze);
+}
+
+function startLoading(text, sub, later) {
+  $('loading-text').textContent = text;
+  $('loading-sub').textContent = sub;
+  showView('loading');
+  return later ? setTimeout(() => { $('loading-text').textContent = later; }, 2500) : null;
+}
+
+async function analyze() {
+  if (state.files.length === 0 || state.busy) return;
+  const key = ownKey();
+  if (!key && !config.hasServerKey) return openKeyDialog();
+
+  hideError();
+  state.busy = true;
+  const timer = startLoading('Reading your file', 'This usually takes 10 to 40 seconds.', 'Writing your reviewer');
+  const form = new FormData();
+  for (const file of state.files) form.append('file', file);
+
+  let failure = null;
+  try {
+    const res = await fetch('/api/analyze', { method: 'POST', headers: key ? { 'x-api-key': key } : {}, body: form });
+    const json = await res.json().catch(() => ({}));
+    if (res.ok && json.success) {
+      state.files = [];
+      renderFiles();
+      storage.set('last', JSON.stringify({ data: json.data, truncated: !!json.truncated }));
+      openStudy(json.data, { kind: 'own', truncated: json.truncated });
+    } else {
+      const message = json.error || (res.status === 413 ? 'That file is too large to upload.' : 'Something went wrong. Please try again.');
+      failure = [message, { offerKey: /key/i.test(message) }];
+    }
+  } catch {
+    failure = ['Could not reach PrintScr. Check your connection and try again.'];
   }
-
-  renderQuestion(0);
-
-  bind(prevQuestionBtn, 'click', () => {
-    if (state.quizIndex > 0) { state.quizIndex--; renderQuestion(state.quizIndex); }
-  });
-
-  bind(nextQuestionBtn, 'click', () => {
-    if (state.quizIndex < questions.length - 1) { state.quizIndex++; renderQuestion(state.quizIndex); }
-  });
-
-  bind(retakeQuizBtn, 'click', () => {
-    state.quizAnswers = {};
-    state.quizRevealed = {};
-    state.quizIndex = 0;
-    quizScore.classList.add('hidden');
-    quizSummary.classList.add('hidden');
-    renderQuestion(0);
-  });
-}
-
-function renderKeyTerms(terms) {
-  if (!terms || terms.length === 0) {
-    keytermsContent.innerHTML = '<p style="color:var(--text-muted)">No key terms available.</p>';
-    return;
+  clearTimeout(timer);
+  state.busy = false;
+  if (failure) {
+    showView('home');
+    showError(...failure);
+    $('error').scrollIntoView({ block: 'center' });
   }
+}
 
-  termsCount.textContent = `${terms.length} terms`;
+function renderLast() {
+  const last = storage.json('last', null);
+  const usable = !!(last && last.data && last.data.title);
+  $('last-set').hidden = !usable;
+  if (usable) $('last-title').textContent = last.data.title;
+}
 
-  keytermsContent.innerHTML = terms.map((t, i) => `
-    <div class="term-card" data-index="${i}">
-      <div class="term-name">${escHtml(t.term)}</div>
-      <div class="term-definition">${escHtml(t.definition)}</div>
-    </div>
-  `).join('');
-
-  bind(termsSearch, 'input', () => {
-    const query = termsSearch.value.toLowerCase().trim();
-    const cards = keytermsContent.querySelectorAll('.term-card');
-    let visible = 0;
-    cards.forEach(card => {
-      const idx = parseInt(card.dataset.index);
-      const t = terms[idx];
-      const match = !query || t.term.toLowerCase().includes(query) || t.definition.toLowerCase().includes(query);
-      card.classList.toggle('hidden-term', !match);
-      if (match) visible++;
-    });
-    termsCount.textContent = query ? `${visible} of ${terms.length} terms` : `${terms.length} terms`;
+function initLast() {
+  $('last-open').addEventListener('click', () => {
+    const last = storage.json('last', null);
+    if (last) openStudy(last.data, { kind: 'own', truncated: last.truncated });
+  });
+  $('last-remove').addEventListener('click', () => {
+    storage.remove('last');
+    renderLast();
+    $('file-input').focus();
   });
 }
 
-function initTabs() {
-  document.querySelectorAll('.tab-btn').forEach(btn => {
-    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+function createDeck(root, cards, { onScreen }) {
+  let order = cards.map((_, i) => i);
+  let position = 0;
+  let flipped = false;
+
+  const frontText = el('p', { class: 'card-text' });
+  const backText = el('p', { class: 'card-text' });
+  const detail = el('p', { class: 'card-detail' });
+  const number = el('span', { class: 'card-number' });
+  const front = el('div', { class: 'face face-front' }, el('span', { class: 'card-top' }, el('span', { text: 'Question' }), number), frontText, el('span', { class: 'card-hint', text: 'Flip to see the answer' }));
+  const back = el('div', { class: 'face face-back' }, el('span', { class: 'card-top' }, el('span', { text: 'Answer' })), backText, detail);
+  const card = el('div', { class: 'card', role: 'button', tabindex: '0' }, el('div', { class: 'card-inner' }, front, back));
+  const prev = el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Previous card' }, icon('prev'));
+  const next = el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Next card' }, icon('next'));
+  const counter = el('span', { class: 'deck-counter', 'aria-live': 'polite' });
+  const fill = el('i');
+
+  const setFlipped = value => {
+    flipped = value;
+    card.classList.toggle('is-flipped', flipped);
+    front.setAttribute('aria-hidden', String(flipped));
+    back.setAttribute('aria-hidden', String(!flipped));
+  };
+
+  const draw = () => {
+    const item = cards[order[position]];
+    card.classList.add('no-motion');
+    setFlipped(false);
+    frontText.textContent = item.front;
+    backText.textContent = item.back;
+    detail.textContent = item.detail || '';
+    detail.hidden = !item.detail;
+    number.textContent = String(position + 1);
+    counter.textContent = `${position + 1} of ${cards.length}`;
+    fill.style.width = ((position + 1) / cards.length) * 100 + '%';
+    prev.disabled = position === 0;
+    next.disabled = position === cards.length - 1;
+    void card.offsetWidth;
+    card.classList.remove('no-motion');
+  };
+
+  const move = step => {
+    const target = position + step;
+    if (target < 0 || target >= cards.length) return;
+    position = target;
+    draw();
+  };
+
+  let touch = null;
+  let swiped = false;
+  card.addEventListener('touchstart', event => {
+    touch = event.touches.length === 1 ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : null;
+    swiped = false;
+  }, { passive: true });
+  card.addEventListener('touchend', event => {
+    if (!touch) return;
+    const dx = event.changedTouches[0].clientX - touch.x;
+    const dy = event.changedTouches[0].clientY - touch.y;
+    if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      swiped = true;
+      move(dx < 0 ? 1 : -1);
+    }
+    touch = null;
   });
-
-  newFileBtn.addEventListener('click', () => {
-    resetFile();
-    showSection('upload');
+  card.addEventListener('click', () => {
+    if (swiped) {
+      swiped = false;
+      return;
+    }
+    setFlipped(!flipped);
   });
-}
-
-function switchTab(name) {
-  state.activeTab = name;
-  document.querySelectorAll('.tab-btn').forEach(b => {
-    b.classList.toggle('active', b.dataset.tab === name);
-    b.setAttribute('aria-selected', b.dataset.tab === name ? 'true' : 'false');
+  card.addEventListener('keydown', event => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      setFlipped(!flipped);
+    }
   });
-  document.querySelectorAll('.tab-panel').forEach(p => {
-    p.classList.toggle('active', p.id === `tab-${name}`);
-    p.classList.toggle('hidden', p.id !== `tab-${name}`);
-  });
+  prev.addEventListener('click', () => move(-1));
+  next.addEventListener('click', () => move(1));
+
+  root.replaceChildren(card, el('div', { class: 'deck-bar' }, prev, el('div', { class: 'deck-progress' }, counter, el('span', { class: 'meter' }, fill)), next));
+  draw();
+
+  return {
+    move,
+    flip: () => setFlipped(!flipped),
+    isOnScreen: onScreen,
+    shuffle() {
+      for (let i = order.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [order[i], order[j]] = [order[j], order[i]];
+      }
+      position = 0;
+      draw();
+    },
+  };
 }
 
-function escHtml(str) {
-  if (!str) return '';
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+let studyDeck = null;
+let quiz = null;
+
+function createQuiz(root, questions, title) {
+  let order = questions.map((_, i) => i);
+  let position = 0;
+  let picks = {};
+  let saved = false;
+
+  const correctCount = () => order.filter(i => picks[i] === questions[i].answer[0]).length;
+  const isDone = () => order.every(i => picks[i]);
+
+  const restart = indexes => {
+    order = indexes;
+    picks = {};
+    position = 0;
+    saved = false;
+    draw();
+  };
+
+  const pick = letter => {
+    const index = order[position];
+    if (picks[index] || !letter) return;
+    picks[index] = letter;
+    draw();
+    const next = root.querySelector('[data-next]');
+    if (next) next.focus({ preventScroll: true });
+  };
+
+  const go = target => {
+    position = target;
+    draw();
+  };
+
+  const drawResult = () => {
+    const correct = correctCount();
+    const missed = order.filter(i => picks[i] !== questions[i].answer[0]);
+    if (!saved && order.length === questions.length) {
+      saveProgress(title, correct, questions.length);
+      saved = true;
+    }
+    const heading = el('h2', { tabindex: '-1', text: `${correct} of ${order.length} right` });
+    root.replaceChildren(el('div', { class: 'sheet result' },
+      heading,
+      el('p', { text: missed.length === 0 ? 'You got every one. Come back tomorrow and see if it sticks.' : `Go over ${missed.length === 1 ? 'the one' : 'the ' + missed.length} you missed, then try again.` }),
+      el('div', { class: 'result-actions' },
+        missed.length > 0 && el('button', { class: 'btn btn-main btn-small', type: 'button', text: 'Retry what I missed', onclick: () => restart(missed) }),
+        el('button', { class: 'btn btn-quiet btn-small', type: 'button', text: 'Retake the whole quiz', onclick: () => restart(questions.map((_, i) => i)) })),
+      missed.length > 0 && el('ol', { class: 'missed' }, ...missed.map(i => el('li', {},
+        el('strong', { text: questions[i].question }),
+        el('span', { text: answerText(questions[i]) }),
+        questions[i].explanation && el('span', { class: 'fine', text: questions[i].explanation })))),
+      historyList(title)));
+    heading.focus({ preventScroll: true });
+  };
+
+  const draw = () => {
+    if (position >= order.length) return drawResult();
+    const index = order[position];
+    const question = questions[index];
+    const picked = picks[index];
+    const right = question.answer[0];
+
+    const dots = el('ol', { class: 'dots', 'aria-label': 'Questions' }, ...order.map((item, i) => {
+      const status = !picks[item] ? '' : picks[item] === questions[item].answer[0] ? 'right' : 'wrong';
+      return el('li', {}, el('button', {
+        type: 'button',
+        class: status && 'is-' + status,
+        'aria-current': i === position ? 'true' : null,
+        'aria-label': `Question ${i + 1}${status ? ', ' + status : ''}`,
+        text: String(i + 1),
+        onclick: () => go(i),
+      }));
+    }));
+
+    const choices = el('ul', { class: 'choices' }, ...question.choices.map((choice, i) => {
+      const letter = LETTERS[i];
+      const mark = picked && (letter === right ? 'right' : letter === picked ? 'wrong' : '');
+      return el('li', {}, el('button', {
+        type: 'button',
+        class: 'choice' + (mark ? ' is-' + mark : ''),
+        disabled: !!picked,
+        onclick: () => pick(letter),
+      },
+      el('b', { text: letter }),
+      el('span', { text: choice.replace(/^[A-D][.):]\s+/i, '') }),
+      mark && el('em', { text: mark === 'right' ? 'Correct' : 'Your pick' })));
+    }));
+
+    const last = position === order.length - 1;
+    const firstOpen = order.findIndex(i => !picks[i]);
+    const nextTarget = !last ? position + 1 : isDone() ? order.length : firstOpen;
+    const nextLabel = isDone() && last ? 'See my score' : last ? 'Go to a skipped one' : picked ? 'Next question' : 'Skip';
+
+    root.replaceChildren(
+      dots,
+      el('div', { class: 'sheet question' },
+        el('div', { class: 'question-top' },
+          el('span', { text: `Question ${position + 1} of ${order.length}` }),
+          Object.keys(picks).length > 0 && el('span', { text: `${correctCount()} right so far` })),
+        el('h2', { class: 'question-text', text: question.question }),
+        choices,
+        picked && el('div', { class: 'why', role: 'status' },
+          el('strong', { text: picked === right ? 'Right.' : `The answer is ${right}.` }),
+          question.explanation ? ' ' + question.explanation : '')),
+      el('div', { class: 'row-between' },
+        el('button', { class: 'btn btn-quiet', type: 'button', disabled: position === 0, onclick: () => go(position - 1) }, icon('prev'), 'Back'),
+        !(last && !picked && firstOpen === position && order.filter(i => !picks[i]).length === 1) && el('button', { class: 'btn ' + (picked ? 'btn-main' : 'btn-quiet'), type: 'button', 'data-next': true, onclick: () => go(nextTarget) }, nextLabel, icon('next'))));
+
+    const current = dots.children[position];
+    dots.scrollLeft = current.offsetLeft - dots.offsetLeft - (dots.clientWidth - current.offsetWidth) / 2;
+  };
+
+  draw();
+  return { pick: letter => position < order.length && order[position] !== undefined && LETTERS.indexOf(letter) < questions[order[position]].choices.length && pick(letter) };
 }
 
-function formatBytes(bytes) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+function answerText(question) {
+  return question.choices[LETTERS.indexOf(question.answer[0])] || question.answer;
 }
-
-// ── Dark mode ────────────────────────────────────────────
-
-function initTheme() {
-  if (localStorage.getItem(THEME_STORAGE) === 'dark') {
-    document.body.classList.add('dark');
-  }
-  updateThemeBtn();
-  $('theme-toggle').addEventListener('click', () => {
-    document.body.classList.toggle('dark');
-    localStorage.setItem(THEME_STORAGE, document.body.classList.contains('dark') ? 'dark' : 'light');
-    updateThemeBtn();
-  });
-}
-
-function updateThemeBtn() {
-  const label = $('theme-label');
-  if (label) label.textContent = document.body.classList.contains('dark') ? 'Light' : 'Dark';
-}
-
-// ── Progress tracking ─────────────────────────────────────
 
 function saveProgress(title, score, total) {
-  const history = JSON.parse(localStorage.getItem(PROGRESS_STORAGE) || '[]');
+  const history = storage.json('progress', []);
   history.unshift({ title, score, total, date: new Date().toISOString() });
-  localStorage.setItem(PROGRESS_STORAGE, JSON.stringify(history.slice(0, 100)));
+  storage.set('progress', JSON.stringify(history.slice(0, 100)));
 }
 
-function renderProgressHistory(title) {
-  const el = $('progress-history');
-  if (!el) return;
-  const history = JSON.parse(localStorage.getItem(PROGRESS_STORAGE) || '[]')
-    .filter(h => h.title === title)
-    .slice(0, 5);
-  if (history.length === 0) { el.classList.add('hidden'); return; }
-  el.classList.remove('hidden');
-  el.innerHTML = '<p class="progress-history-heading">Your history for this set</p>' +
-    history.map(h => {
-      const pct = Math.round((h.score / h.total) * 100);
-      const label = new Date(h.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-      return `<div class="progress-bar-row">
-        <span class="progress-bar-label">${escHtml(label)}</span>
-        <div class="progress-bar-fill-wrap"><div class="progress-bar-fill-inner" style="width:${pct}%"></div></div>
-        <span class="progress-bar-score">${h.score}/${h.total}</span>
-      </div>`;
-    }).join('');
+function historyList(title) {
+  const rows = storage.json('progress', []).filter(item => item.title === title).slice(0, 5);
+  if (rows.length < 2) return null;
+  return el('div', { class: 'history' },
+    el('h3', { text: 'Your last tries' }),
+    el('ul', {}, ...rows.map(item => {
+      const bar = el('i');
+      bar.style.width = Math.round((item.score / item.total) * 100) + '%';
+      return el('li', {},
+        el('span', { text: new Date(item.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) }),
+        el('span', { class: 'meter' }, bar),
+        el('b', { text: `${item.score}/${item.total}` }));
+    })));
 }
 
-// ── Share ─────────────────────────────────────────────────
+function emptyNote(text) {
+  return el('p', { class: 'sheet empty', text });
+}
 
-async function doShare(isPublic) {
-  if (!state.data) return;
-  try {
-    const select = $('share-expiry');
-    const expiry = select ? select.value : '7d';
-    const res = await fetch('/api/share', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ data: state.data, isPublic, expiry }),
-    });
-    const json = await res.json();
-    if (!json.id) throw new Error('No id');
-    if (json.ownerToken) rememberOwnership(json.id, json.ownerToken);
-    $('share-link-input').value = `${location.origin}/?study=${json.id}`;
-  } catch {
-    $('share-link-input').value = 'Failed to generate link.';
+function usable(data) {
+  const list = value => (Array.isArray(value) ? value.filter(item => item && typeof item === 'object') : []);
+  return {
+    title: String((data && data.title) || 'Study review'),
+    summary: String((data && data.summary) || ''),
+    keyTerms: list(data && data.keyTerms).filter(item => item.term && item.definition),
+    flashcards: list(data && data.flashcards).filter(item => item.front && item.back),
+    practiceQuestions: list(data && data.practiceQuestions).filter(item => item.question && Array.isArray(item.choices) && /^[A-D]/.test(item.answer || '')),
+  };
+}
+
+function openStudy(raw, { kind, truncated = false, replace = false }) {
+  const data = usable(raw);
+  state.data = data;
+  state.kind = kind;
+
+  $('study-label').textContent = { own: 'Your reviewer', sample: 'Sample reviewer', shared: 'Shared reviewer' }[kind];
+  $('study-title').textContent = data.title;
+  document.title = data.title + ' | PrintScr';
+  $('study-notice').hidden = !truncated;
+  $('study-notice').textContent = truncated ? 'This file was long, so the reviewer covers only the first part. Upload the next chapter as its own file.' : '';
+  $('share-btn').hidden = !config.sharing || kind !== 'own';
+  $('count-cards').textContent = data.flashcards.length || '';
+  $('count-quiz').textContent = data.practiceQuestions.length || '';
+  $('count-terms').textContent = data.keyTerms.length || '';
+
+  $('summary').replaceChildren(...data.summary.split(/\n+/).filter(line => line.trim()).map(line => el('p', { text: line })));
+
+  const hasCards = data.flashcards.length > 0;
+  $('shuffle-btn').parentElement.hidden = !hasCards;
+  if (hasCards) studyDeck = createDeck($('study-deck'), data.flashcards, { onScreen: () => state.tab === 'cards' });
+  else {
+    studyDeck = null;
+    $('study-deck').replaceChildren(emptyNote('No flashcards came out of this file.'));
   }
+  $('all-cards').replaceChildren(...data.flashcards.map(item => el('li', {}, el('strong', { text: item.front }), el('span', { text: item.back }))));
+  setAllCards(false);
+
+  if (data.practiceQuestions.length > 0) quiz = createQuiz($('quiz'), data.practiceQuestions, data.title);
+  else {
+    quiz = null;
+    $('quiz').replaceChildren(emptyNote('No questions came out of this file.'));
+  }
+
+  renderTerms(data.keyTerms);
+  selectTab('summary');
+  showView('study');
+  $('study-title').focus({ preventScroll: true });
+
+  const entry = { view: 'study' };
+  if (replace || (history.state && history.state.view === 'study')) history.replaceState(entry, '');
+  else history.pushState(entry, '');
+}
+
+function renderTerms(terms) {
+  const search = $('terms-search');
+  const rows = terms.map(item => ({
+    text: (item.term + ' ' + item.definition).toLowerCase(),
+    node: el('div', {}, el('dt', { text: item.term }), el('dd', { text: item.definition })),
+  }));
+  $('terms').replaceChildren(...rows.map(row => row.node));
+  search.value = '';
+  search.oninput = () => {
+    const query = search.value.trim().toLowerCase();
+    let shown = 0;
+    for (const row of rows) {
+      const match = row.text.includes(query);
+      row.node.hidden = !match;
+      if (match) shown++;
+    }
+    $('terms-count').textContent = query ? (shown === 0 ? 'No matches' : `${shown} of ${terms.length}`) : plural(terms.length, 'term');
+  };
+  search.oninput();
+}
+
+function setAllCards(open) {
+  $('all-cards').hidden = !open;
+  $('all-cards-btn').setAttribute('aria-expanded', String(open));
+  $('all-cards-btn').textContent = open ? 'Hide all cards' : 'Show all cards';
+}
+
+function selectTab(name) {
+  state.tab = name;
+  for (const tab of document.querySelectorAll('.tab')) {
+    const active = tab.dataset.tab === name;
+    tab.setAttribute('aria-selected', String(active));
+    tab.tabIndex = active ? 0 : -1;
+    $('panel-' + tab.dataset.tab).hidden = !active;
+  }
+}
+
+function initStudy() {
+  const tabs = [...document.querySelectorAll('.tab')];
+  for (const tab of tabs) {
+    tab.addEventListener('click', () => {
+      selectTab(tab.dataset.tab);
+      const top = document.querySelector('.panels').getBoundingClientRect().top + window.scrollY - 140;
+      if (window.scrollY > top) window.scrollTo(0, Math.max(0, top));
+    });
+    tab.addEventListener('keydown', event => {
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const target = tabs[(tabs.indexOf(tab) + step + tabs.length) % tabs.length];
+      selectTab(target.dataset.tab);
+      target.focus();
+    });
+  }
+
+  $('shuffle-btn').addEventListener('click', () => studyDeck && studyDeck.shuffle());
+  $('all-cards-btn').addEventListener('click', () => setAllCards($('all-cards').hidden));
+  $('new-btn').addEventListener('click', goHome);
+  $('download-btn').addEventListener('click', () => download(state.data));
+  $('home-link').addEventListener('click', event => {
+    event.preventDefault();
+    if (!state.busy) goHome();
+  });
+
+  document.addEventListener('keydown', event => {
+    if (document.body.dataset.view !== 'study' || document.querySelector('dialog[open]')) return;
+    if (event.ctrlKey || event.metaKey || event.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName)) return;
+    if (state.tab === 'cards' && studyDeck) {
+      if (event.key === 'ArrowRight') studyDeck.move(1);
+      if (event.key === 'ArrowLeft') studyDeck.move(-1);
+      if (event.key === ' ' && event.target === document.body) {
+        event.preventDefault();
+        studyDeck.flip();
+      }
+    }
+    if (state.tab === 'quiz' && quiz && LETTERS.includes(event.key.toUpperCase())) quiz.pick(event.key.toUpperCase());
+  });
+
+  window.addEventListener('popstate', event => {
+    document.title = homeTitle;
+    if (event.state && event.state.view === 'study' && state.data) showView('study');
+    else if (!state.busy) {
+      showView('home');
+      renderLast();
+    }
+  });
+}
+
+function download(data) {
+  const line = (char, count) => char.repeat(count);
+  const out = [data.title, line('=', 50), '', 'SUMMARY', line('-', 50), data.summary, ''];
+  if (data.keyTerms.length > 0) {
+    out.push('KEY TERMS', line('-', 50));
+    for (const item of data.keyTerms) out.push(item.term, '  ' + item.definition, '');
+  }
+  if (data.flashcards.length > 0) {
+    out.push('FLASHCARDS', line('-', 50));
+    data.flashcards.forEach((item, i) => out.push(`${i + 1}. ${item.front}`, '   ' + item.back, ''));
+  }
+  if (data.practiceQuestions.length > 0) {
+    out.push('PRACTICE QUIZ', line('-', 50));
+    data.practiceQuestions.forEach((item, i) => out.push(`${i + 1}. ${item.question}`, ...item.choices.map(choice => '   ' + choice), ''));
+    out.push('ANSWER KEY', line('-', 50));
+    data.practiceQuestions.forEach((item, i) => out.push(`${i + 1}. ${answerText(item)}`));
+  }
+  const url = URL.createObjectURL(new Blob([out.join('\r\n')], { type: 'text/plain;charset=utf-8' }));
+  const name = data.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'reviewer';
+  const link = el('a', { href: url, download: name + '.txt' });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function initShare() {
-  const shareBtn = $('share-btn');
-  const shareModal = $('share-modal');
-  const shareClose = $('share-modal-close');
-  const copyBtn = $('copy-link-btn');
-  const publicCheck = $('share-public-check');
+  const result = $('share-result');
+  const status = $('share-status');
+  const reset = () => {
+    result.hidden = true;
+    status.textContent = '';
+  };
 
-  shareBtn.addEventListener('click', async () => {
-    $('share-link-input').value = 'Generating\u2026';
-    shareModal.classList.remove('hidden');
-    await doShare(false);
+  $('share-btn').addEventListener('click', () => {
+    reset();
+    $('share-public').checked = false;
+    $('share-dialog').showModal();
   });
+  $('share-expiry').addEventListener('change', reset);
+  $('share-public').addEventListener('change', reset);
 
-  shareClose.addEventListener('click', () => shareModal.classList.add('hidden'));
-  shareModal.addEventListener('click', e => { if (e.target === shareModal) shareModal.classList.add('hidden'); });
-
-  copyBtn.addEventListener('click', () => {
-    const val = $('share-link-input').value;
-    if (!val || val.startsWith('Generating') || val.startsWith('Failed')) return;
-    navigator.clipboard.writeText(val).then(() => {
-      copyBtn.textContent = 'Copied!';
-      setTimeout(() => { copyBtn.textContent = 'Copy'; }, 2000);
-    });
-  });
-
-  publicCheck.addEventListener('change', () => {
-    $('share-link-input').value = 'Updating\u2026';
-    doShare(publicCheck.checked);
-  });
-
-  const expirySelect = $('share-expiry');
-  if (expirySelect) {
-    expirySelect.addEventListener('change', () => {
-      doShare(publicCheck.checked);
-    });
-  }
-}
-
-// ── Library ───────────────────────────────────────────────
-
-function initLibrary() {
-  const libraryBtn = $('library-btn');
-  const libraryModal = $('library-modal');
-  const libraryClose = $('library-modal-close');
-  const libraryList = $('library-list');
-
-  libraryBtn.addEventListener('click', async () => {
-    libraryModal.classList.remove('hidden');
-    libraryList.innerHTML = '<p style="font-size:14px;color:var(--text-muted)">Loading\u2026</p>';
+  $('share-make').addEventListener('click', async () => {
+    const button = $('share-make');
+    button.disabled = true;
+    reset();
     try {
-      const res = await fetch('/api/library');
-      const sets = await res.json();
-      if (sets.length === 0) {
-        libraryList.innerHTML = '<p style="font-size:14px;color:var(--text-muted)">No public study sets yet.</p>';
-        return;
-      }
-      const owned = ownedSets();
-      libraryList.innerHTML = sets.map(s => `
-        <div class="library-item">
-          <div class="library-item-main">
-            <span class="library-item-title">${escHtml(s.title || 'Untitled set')}</span>
-            <span class="library-item-date">${escHtml(expiryLabel(s))}</span>
-          </div>
-          <button class="btn btn-secondary btn-sm" data-open="${escHtml(s.id)}">Open</button>
-          ${owned[s.id] ? `<button class="btn btn-ghost btn-sm library-remove" data-remove="${escHtml(s.id)}">Remove</button>` : ''}
-        </div>
-      `).join('');
-      libraryList.querySelectorAll('[data-open]').forEach(btn => {
-        btn.addEventListener('click', () => openStudyById(btn.dataset.open, libraryModal));
+      const res = await fetch('/api/share', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ data: state.data, isPublic: $('share-public').checked, expiry: $('share-expiry').value }),
       });
-      libraryList.querySelectorAll('[data-remove]').forEach(btn => {
-        btn.addEventListener('click', async () => {
-          btn.disabled = true;
-          const removed = await removeSet(btn.dataset.remove);
-          if (removed) libraryBtn.click();
-          else btn.disabled = false;
-        });
-      });
+      const json = await res.json();
+      if (!res.ok || !json.id) throw new Error(json.error || 'Could not make a link. Please try again.');
+      const owned = storage.json('owned', {});
+      owned[json.id] = json.ownerToken;
+      storage.set('owned', JSON.stringify(owned));
+      $('share-link').value = `${location.origin}/?study=${encodeURIComponent(json.id)}`;
+      result.hidden = false;
+      status.textContent = 'Your link is ready.';
+    } catch (err) {
+      status.textContent = err instanceof TypeError ? 'Could not reach PrintScr. Check your connection.' : err.message;
+    }
+    button.disabled = false;
+  });
+
+  $('share-copy').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText($('share-link').value);
+      status.textContent = 'Copied.';
     } catch {
-      libraryList.innerHTML = '<p style="font-size:14px;color:var(--text-muted)">Failed to load library.</p>';
+      $('share-link').select();
+      status.textContent = 'Press Ctrl+C to copy.';
     }
   });
-
-  libraryClose.addEventListener('click', () => libraryModal.classList.add('hidden'));
-  libraryModal.addEventListener('click', e => { if (e.target === libraryModal) libraryModal.classList.add('hidden'); });
 }
 
-async function removeSet(id) {
-  const token = ownedSets()[id];
-  if (!token) return false;
+function expiryLabel(expiresAt) {
+  if (!expiresAt) return 'No end date';
+  const hours = Math.max(1, Math.floor((Date.parse(expiresAt) - Date.now()) / 3600000));
+  return 'Ends in ' + (hours >= 24 ? plural(Math.floor(hours / 24), 'day') : plural(hours, 'hour'));
+}
+
+async function renderLibrary() {
+  const list = $('library-list');
+  list.replaceChildren(el('p', { class: 'fine', text: 'Loading' }));
   try {
-    const res = await fetch(`/api/study/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-      headers: { 'x-owner-token': token },
-    });
-    if (!res.ok) return false;
-    forgetOwnership(id);
-    return true;
+    const res = await fetch('/api/library');
+    const sets = await res.json();
+    if (!res.ok) throw new Error(sets.error);
+    if (sets.length === 0) {
+      list.replaceChildren(el('p', { class: 'fine', text: 'Nothing here yet. When you share a reviewer, you can choose to list it.' }));
+      return;
+    }
+    const owned = storage.json('owned', {});
+    list.replaceChildren(...sets.map(set => el('div', { class: 'library-row' },
+      el('p', {}, el('strong', { text: set.title || 'Untitled' }), el('span', { class: 'fine', text: expiryLabel(set.expiresAt) })),
+      el('button', {
+        class: 'btn btn-quiet btn-small',
+        type: 'button',
+        text: 'Open',
+        onclick: () => {
+          $('library-dialog').close();
+          openShared(set.id);
+        },
+      }),
+      owned[set.id] && el('button', {
+        class: 'btn btn-quiet btn-small danger',
+        type: 'button',
+        text: 'Remove',
+        onclick: event => removeShared(set.id, event.currentTarget),
+      }))));
   } catch {
-    return false;
+    list.replaceChildren(el('p', { class: 'fine', text: 'The library could not be loaded. Please try again later.' }));
   }
 }
 
-async function openStudyById(id, closeModal) {
-  if (closeModal) closeModal.classList.add('hidden');
-  showSection('loading');
-  setLoadingMessage('Loading study set\u2026');
+async function removeShared(id, button) {
+  button.disabled = true;
+  const owned = storage.json('owned', {});
   try {
-    const res = await fetch(`/api/study/${id}`);
+    const res = await fetch('/api/study/' + encodeURIComponent(id), { method: 'DELETE', headers: { 'x-owner-token': owned[id] } });
+    if (!res.ok && res.status !== 404) throw new Error();
+    delete owned[id];
+    storage.set('owned', JSON.stringify(owned));
+    renderLibrary();
+  } catch {
+    button.disabled = false;
+  }
+}
+
+async function openShared(id, replace = false) {
+  startLoading('Opening the reviewer', '');
+  try {
+    const res = await fetch('/api/study/' + encodeURIComponent(id));
     const json = await res.json();
-    if (!res.ok || !json.success) { showSection('upload'); showError(json.error || 'Study set not found.'); return; }
-    state.data = json.data;
-    state.card = 0; state.cardFlipped = false; state.gridVisible = false;
-    state.quizIndex = 0; state.quizAnswers = {}; state.quizRevealed = {};
-    renderResults(json.data);
-    showSection('results');
+    if (!res.ok || !json.success) throw new Error(json.error);
+    openStudy(json.data, { kind: 'shared', replace });
+  } catch (err) {
+    showView('home');
+    showError(err.message && !(err instanceof TypeError) ? err.message : 'Could not open that reviewer.');
+  }
+}
+
+async function initSample() {
+  let sample;
+  try {
+    const res = await fetch('/sample.json');
+    sample = await res.json();
   } catch {
-    showSection('upload');
-    showError('Could not load study set.');
+    document.querySelector('.try').hidden = true;
+    return;
   }
+  createDeck($('try-deck'), sample.flashcards.slice(0, 5), { onScreen: () => false });
+  $('sample-btn').addEventListener('click', () => openStudy(sample, { kind: 'sample' }));
 }
 
-async function loadSharedStudy() {
-  const id = new URLSearchParams(location.search).get('study');
-  if (!id) return false;
-  await openStudyById(id, null);
-  return true;
-}
+const homeTitle = document.title;
 
-// ── Init ──────────────────────────────────────────────────
-
-initSetupModal();
-initUpload();
-initTabs();
 initTheme();
+initDialogs();
+initKey();
+initUpload();
+initLast();
+initStudy();
 initShare();
-initLibrary();
-showSection('upload');
-updateSettingsBtn();
-
-loadConfig().then(() => {
-  applyKeyMode();
-  applyLimits();
-  const sharedId = new URLSearchParams(location.search).get('study');
-  if (sharedId) {
-    loadSharedStudy();
-  } else if (!getApiKey() && !serverHasKey) {
-    $('setup-close').classList.add('hidden');
-    showModal();
-  }
+$('library-btn').addEventListener('click', () => {
+  $('library-dialog').showModal();
+  renderLibrary();
 });
+initSample();
+renderKeyState();
+renderLast();
+
+const sharedId = new URLSearchParams(location.search).get('study');
+if (history.state) history.replaceState(null, '');
+if (sharedId) openShared(sharedId, true);
+else showView('home');
+loadConfig();

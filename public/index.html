@@ -2,385 +2,252 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PrintScr — study from your own handouts</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>PrintScr: study from your own handouts</title>
   <meta name="description" content="Upload a PDF, a deck, or a photo of your notes. You get a summary, the key terms, flashcards and a practice quiz, built only from what is actually in the file." />
-  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="style.css" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" content="#faf8f3" />
+  <link rel="canonical" href="https://printscr.vercel.app/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="PrintScr: study from your own handouts" />
+  <meta property="og:description" content="Upload a handout, get a summary, key terms, flashcards and a practice quiz." />
+  <meta property="og:url" content="https://printscr.vercel.app/" />
+  <meta property="og:image" content="https://printscr.vercel.app/og.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="preload" href="/fonts/source-sans-3.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/style.css" />
+  <script src="/theme.js"></script>
+  <script src="/app.js" defer></script>
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <svg class="sprite" aria-hidden="true">
+    <symbol id="i-library" viewBox="0 0 20 20"><path d="M3.5 3.5h3v13h-3zM8.5 3.5h3v13h-3zM13.4 4.3l2.9-.8 2.6 12.2-2.9.8z" /></symbol>
+    <symbol id="i-sun" viewBox="0 0 20 20"><circle cx="10" cy="10" r="3.4" /><path d="M10 2v2M10 16v2M2 10h2M16 10h2M4.4 4.4l1.4 1.4M14.2 14.2l1.4 1.4M4.4 15.6l1.4-1.4M14.2 5.8l1.4-1.4" /></symbol>
+    <symbol id="i-moon" viewBox="0 0 20 20"><path d="M16.5 12A7 7 0 0 1 8 3.5a7 7 0 1 0 8.500 8.500z" /></symbol>
+    <symbol id="i-key" viewBox="0 0 20 20"><circle cx="6.5" cy="13.500" r="3.500" /><path d="M9 11l7.500-7.500M13.500 6.500l2.500 2.500" /></symbol>
+    <symbol id="i-file" viewBox="0 0 20 20"><path d="M5 2.500h6.500L15.500 6.500v11H5zM11.500 2.500v4h4M7.500 10h5M7.500 13h5" /></symbol>
+    <symbol id="i-summary" viewBox="0 0 20 20"><path d="M3.500 5h13M3.500 9h13M3.500 13h13M3.500 17h7" /></symbol>
+    <symbol id="i-cards" viewBox="0 0 20 20"><path d="M3 7h11v9H3zM6 7V4h11v9h-3" /></symbol>
+    <symbol id="i-quiz" viewBox="0 0 20 20"><path d="M3 5l1.500 1.500L7 3.500M3 11l1.500 1.500L7 9.500M3 17l1.500 1.500M10 5h7M10 11h7M10 17h7" /></symbol>
+    <symbol id="i-terms" viewBox="0 0 20 20"><path d="M4 3.500h10a2 2 0 0 1 2 2v11H6a2 2 0 0 1-2-2zM4 14.500a2 2 0 0 1 2-2h10" /></symbol>
+    <symbol id="i-download" viewBox="0 0 20 20"><path d="M10 3v9.500M6 9l4 4 4-4M3.500 16.500h13" /></symbol>
+    <symbol id="i-link" viewBox="0 0 20 20"><path d="M8.500 11.500l3-3M9 5.500l1.500-1.500a3.500 3.500 0 0 1 5 5L14 10.500M11 14.500L9.500 16a3.500 3.500 0 0 1-5-5L6 9.500" /></symbol>
+    <symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4v12M4 10h12" /></symbol>
+    <symbol id="i-close" viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15" /></symbol>
+    <symbol id="i-prev" viewBox="0 0 20 20"><path d="M12.500 4l-6 6 6 6" /></symbol>
+    <symbol id="i-next" viewBox="0 0 20 20"><path d="M7.500 4l6 6-6 6" /></symbol>
+    <symbol id="i-shuffle" viewBox="0 0 20 20"><path d="M2.500 6H6l7 8h4.500M2.500 14H6l2-2.300M11 8.300L13 6h4.500M15 3.500L17.500 6 15 8.500M15 11.500l2.500 2.500-2.500 2.500" /></symbol>
+    <symbol id="i-check" viewBox="0 0 20 20"><path d="M4 10.500l4 4 8-9" /></symbol>
+  </svg>
 
   <header class="site-header">
-    <div class="header-inner">
-      <div class="logo">
-        <svg class="logo-mark" width="22" height="22" viewBox="0 0 22 22" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-          <rect x="2" y="1" width="14" height="18" rx="1.5" fill="#2c5282"/>
-          <path d="M11 1l5 5h-5V1z" fill="#1a365d"/>
-          <rect x="5" y="9" width="8" height="1.2" rx="0.6" fill="white" opacity="0.8"/>
-          <rect x="5" y="12" width="6" height="1.2" rx="0.6" fill="white" opacity="0.8"/>
-          <rect x="5" y="15" width="4" height="1.2" rx="0.6" fill="white" opacity="0.5"/>
-          <path d="M14 0v9l-2.5-1.8L9 9V0h5z" fill="#e53e3e"/>
-        </svg>
-        <span class="logo-text">PrintScr</span>
-      </div>
-      <div class="header-actions">
-        <button id="library-btn" class="btn btn-header-settings" title="Public Library">
-          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><rect x="1" y="3" width="3" height="8" rx="0.5" stroke="currentColor" stroke-width="1.3"/><rect x="5.5" y="3" width="3" height="8" rx="0.5" stroke="currentColor" stroke-width="1.3"/><rect x="10" y="3" width="3" height="8" rx="0.5" stroke="currentColor" stroke-width="1.3"/></svg>
-          Library
-        </button>
-        <button id="theme-toggle" class="btn btn-header-settings" title="Toggle dark mode">
-          <svg id="theme-icon" width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><circle cx="7" cy="7" r="3" stroke="currentColor" stroke-width="1.3"/><line x1="7" y1="1" x2="7" y2="2.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><line x1="7" y1="11.5" x2="7" y2="13" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><line x1="1" y1="7" x2="2.5" y2="7" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><line x1="11.5" y1="7" x2="13" y2="7" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
-          <span id="theme-label">Dark</span>
-        </button>
-        <button id="settings-btn" class="btn btn-header-settings" title="API Key Settings">
-          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><circle cx="7" cy="7" r="2.2" stroke="currentColor" stroke-width="1.3"/><path d="M7 1v1.5M7 11.5V13M1 7h1.5M11.5 7H13M2.93 2.93l1.06 1.06M10.01 10.01l1.06 1.06M2.93 11.07l1.06-1.06M10.01 3.99l1.06-1.06" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
-          API key<span class="key-set-check" style="display:none;" title="Your own key is saved">Saved</span>
-        </button>
-      </div>
+    <div class="wrap header-inner">
+      <a class="logo" href="/" id="home-link">
+        <svg class="logo-mark" viewBox="0 0 22 22" aria-hidden="true"><rect x="2" y="1" width="14" height="18" rx="1.500" fill="#2c5282" /><path d="M11 1l5 5h-5V1z" fill="#1a365d" /><rect x="5" y="9" width="8" height="1.200" rx="0.600" fill="#fff" opacity="0.800" /><rect x="5" y="12" width="6" height="1.200" rx="0.600" fill="#fff" opacity="0.800" /><rect x="5" y="15" width="4" height="1.200" rx="0.600" fill="#fff" opacity="0.500" /><path d="M14 0v9l-2.500-1.800L9 9V0h5z" fill="#c0453d" /></svg>
+        <span>PrintScr</span>
+      </a>
+      <nav class="header-actions" aria-label="Tools">
+        <button id="library-btn" class="tool" type="button" hidden><svg class="icon"><use href="#i-library" /></svg><span>Library</span></button>
+        <button id="key-btn" class="tool" type="button"><svg class="icon"><use href="#i-key" /></svg><span id="key-btn-label">API key</span></button>
+        <button id="theme-btn" class="tool tool-icon" type="button" aria-label="Switch to dark mode"><svg class="icon icon-moon"><use href="#i-moon" /></svg><svg class="icon icon-sun"><use href="#i-sun" /></svg></button>
+      </nav>
     </div>
   </header>
 
-  <div id="setup-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="setup-title">
-    <div class="modal-box">
-      <div class="modal-header">
-        <h2 id="setup-title" class="modal-title">Get Your Free Groq API Key</h2>
-        <button id="setup-close" class="modal-close hidden" aria-label="Close">&times;</button>
+  <main id="main" tabindex="-1">
+    <div id="view-home" class="view">
+      <div class="wrap home">
+        <section class="intro">
+          <h1>Study from your own handouts</h1>
+          <p class="lede">Upload a PDF, a deck, or a photo of your notes. You get a summary, key terms, flashcards and a quiz, built only from what is in the file.</p>
+        </section>
+
+        <section class="upload" aria-label="Upload">
+          <div id="last-set" class="last-set" hidden>
+            <p><span>Your last reviewer</span><strong id="last-title"></strong></p>
+            <button id="last-open" class="btn btn-quiet btn-small" type="button">Open</button>
+            <button id="last-remove" class="icon-btn" type="button" aria-label="Remove your last reviewer from this browser"><svg class="icon"><use href="#i-close" /></svg></button>
+          </div>
+
+          <label id="drop-zone" class="drop-zone">
+            <input type="file" id="file-input" class="visually-hidden" accept=".pdf,.docx,.xlsx,.pptx,.jpg,.jpeg,.png,.gif,.webp,image/*" multiple />
+            <svg class="icon drop-icon"><use href="#i-file" /></svg>
+            <span class="drop-title"><span class="only-mouse">Drop a file here, or </span><span class="drop-link"><span class="only-mouse">browse</span><span class="only-touch">Choose a file or photo</span></span></span>
+            <span class="drop-sub"><span id="limit-text">Up to 2 files, 4 MB total</span><span class="only-mouse">. You can also paste a screenshot.</span></span>
+          </label>
+
+          <ul id="file-list" class="file-list"></ul>
+
+          <div id="error" class="error" role="alert" hidden>
+            <p id="error-text"></p>
+            <p id="error-tip" hidden></p>
+            <button id="error-key" class="btn btn-quiet btn-small" type="button" hidden>Add my own key</button>
+          </div>
+
+          <button id="analyze-btn" class="btn btn-main" type="button" disabled>Make my reviewer</button>
+          <p class="fine">Your file is read once, then deleted.</p>
+
+          <div class="key-strip">
+            <svg class="icon"><use href="#i-key" /></svg>
+            <p id="key-strip-text"></p>
+            <button id="key-strip-btn" class="btn btn-quiet btn-small" type="button"></button>
+          </div>
+        </section>
+
+        <section class="try" aria-labelledby="try-title">
+          <h2 id="try-title" class="try-title">Try one first</h2>
+          <p class="try-sub">PrintScr made these from a one-page biology handout.</p>
+          <div id="try-deck"></div>
+          <button id="sample-btn" class="btn btn-quiet" type="button">Open the full sample</button>
+        </section>
       </div>
 
-      <p id="setup-shared-note" class="setup-note hidden">
-        A shared key is already active, so you can upload right away. Only add your own key below if you hit the rate limit.
-      </p>
-
-      <div class="tut-steps">
-
-        <div class="tut-step">
-          <div class="tut-step-label">
-            <span class="tut-num">1</span>
-            <p class="tut-desc">Open <strong>console.groq.com</strong> and create a free account</p>
-          </div>
-          <div class="tut-mockup">
-            <svg viewBox="0 0 480 58" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <rect width="480" height="58" rx="5" fill="#111827"/>
-              <rect x="6" y="6" width="468" height="20" rx="3" fill="#1f2937"/>
-              <circle cx="19" cy="16" r="4" fill="#ef4444"/>
-              <circle cx="31" cy="16" r="4" fill="#f59e0b"/>
-              <circle cx="43" cy="16" r="4" fill="#22c55e"/>
-              <rect x="58" y="9" width="240" height="14" rx="3" fill="#374151"/>
-              <text x="72" y="20" fill="#9ca3af" font-size="9" font-family="system-ui,sans-serif">console.groq.com</text>
-              <text x="14" y="48" fill="#f97316" font-size="15" font-weight="700" font-family="system-ui,sans-serif">groq</text>
-              <text x="54" y="48" fill="#6b7280" font-size="10" font-family="system-ui,sans-serif">Sign in  ·  Sign up free — no credit card needed</text>
-            </svg>
-          </div>
+      <section class="band">
+        <div class="wrap">
+          <h2>What you get back</h2>
+          <ul class="outputs">
+            <li><svg class="icon"><use href="#i-summary" /></svg><h3>Summary</h3><p>The handout in a few paragraphs, in its own words.</p></li>
+            <li><svg class="icon"><use href="#i-cards" /></svg><h3>Flashcards</h3><p>Around 10 to 15 cards, each with the line that backs up the answer.</p></li>
+            <li><svg class="icon"><use href="#i-quiz" /></svg><h3>Practice quiz</h3><p>About 15 questions. You see why an answer is right as soon as you pick one.</p></li>
+            <li><svg class="icon"><use href="#i-terms" /></svg><h3>Key terms</h3><p>A list you can search, with definitions taken from the file.</p></li>
+          </ul>
         </div>
+      </section>
 
-        <div class="tut-step">
-          <div class="tut-step-label">
-            <span class="tut-num">2</span>
-            <p class="tut-desc">Click <strong>API Keys</strong> in the top navigation bar</p>
-          </div>
-          <div class="tut-mockup">
-            <svg viewBox="0 0 480 46" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <rect width="480" height="46" rx="5" fill="#111827"/>
-              <text x="14" y="28" fill="#f97316" font-size="15" font-weight="700" font-family="system-ui,sans-serif">groq</text>
-              <text x="68" y="28" fill="#9ca3af" font-size="10" font-family="system-ui,sans-serif">Personal /  Default Project</text>
-              <text x="250" y="28" fill="#9ca3af" font-size="10" font-family="system-ui,sans-serif">Playground</text>
-              <rect x="322" y="15" width="68" height="18" rx="3" fill="#1f2937" stroke="#f97316" stroke-width="1.5"/>
-              <text x="330" y="27" fill="#f97316" font-size="10" font-weight="600" font-family="system-ui,sans-serif">API Keys</text>
-              <rect x="322" y="34" width="68" height="2" rx="1" fill="#f97316"/>
-              <text x="402" y="28" fill="#9ca3af" font-size="10" font-family="system-ui,sans-serif">Dashboard</text>
-            </svg>
-          </div>
-        </div>
-
-        <div class="tut-step">
-          <div class="tut-step-label">
-            <span class="tut-num">3</span>
-            <p class="tut-desc">Click <strong>+ Create API Key</strong>, give it any name, then submit</p>
-          </div>
-          <div class="tut-mockup">
-            <svg viewBox="0 0 480 78" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <rect width="480" height="78" rx="5" fill="#111827"/>
-              <text x="14" y="25" fill="#f9fafb" font-size="13" font-weight="600" font-family="system-ui,sans-serif">API Keys</text>
-              <text x="14" y="41" fill="#6b7280" font-size="9" font-family="system-ui,sans-serif">Manage your project API keys. Keep them safe to prevent unauthorized access.</text>
-              <text x="314" y="28" fill="#f97316" font-size="14">&#8594;</text>
-              <rect x="332" y="10" width="136" height="26" rx="4" fill="none" stroke="#f97316" stroke-width="2"/>
-              <text x="343" y="27" fill="#f97316" font-size="11" font-weight="600" font-family="system-ui,sans-serif">+ Create API Key</text>
-              <rect x="6" y="54" width="468" height="18" rx="2" fill="#1f2937"/>
-              <text x="14" y="66" fill="#9ca3af" font-size="8" font-family="system-ui,sans-serif">API Key      gsk_...yUFZ      3/17/2026      Never      3 API Calls</text>
-            </svg>
-          </div>
-        </div>
-
-        <div class="tut-step">
-          <div class="tut-step-label">
-            <span class="tut-num">4</span>
-            <p class="tut-desc">Copy your key — shown only once — then paste it below</p>
-          </div>
-          <div class="tut-mockup">
-            <svg viewBox="0 0 480 90" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <rect width="480" height="90" rx="5" fill="#111827"/>
-              <rect x="6" y="6" width="468" height="78" rx="5" fill="#1f2937"/>
-              <text x="20" y="28" fill="#f9fafb" font-size="12" font-weight="600" font-family="system-ui,sans-serif">Create API Key</text>
-              <text x="20" y="46" fill="#9ca3af" font-size="9" font-family="system-ui,sans-serif">Your new API key has been created.</text>
-              <text x="20" y="58" fill="#f9fafb" font-size="9" font-weight="700" font-family="system-ui,sans-serif">Copy it now, as we will not display it again.</text>
-              <rect x="20" y="64" width="344" height="16" rx="3" fill="#111827"/>
-              <text x="28" y="75" fill="#60a5fa" font-size="8" font-family="Consolas,monospace">gsk_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</text>
-              <rect x="374" y="64" width="92" height="16" rx="3" fill="none" stroke="#f97316" stroke-width="1.5"/>
-              <text x="400" y="75" fill="#f97316" font-size="10" font-weight="600" font-family="system-ui,sans-serif">Copy</text>
-            </svg>
-          </div>
-        </div>
-
-      </div>
-
-      <div class="setup-field">
-        <label for="api-key-input" class="setup-label">Paste Your Groq API Key</label>
-        <div class="api-key-row">
-          <input type="password" id="api-key-input" class="api-key-input" placeholder="gsk_..." autocomplete="off" spellcheck="false" />
-          <button id="toggle-key-visibility" class="btn btn-ghost btn-sm" type="button">Show</button>
-        </div>
-        <p id="setup-error" class="setup-error hidden">Please enter a valid Groq API key (starts with gsk_).</p>
-      </div>
-
-      <button id="save-key-btn" class="btn btn-primary">Save &amp; Continue</button>
-
-      <p class="setup-note">
-        Free tier: up to <strong>14,400 requests per day</strong> — more than enough for studying.
-        <span id="setup-own-key-note">Each classmate needs their own free key from <strong>console.groq.com</strong>.</span>
-      </p>
+      <section class="wrap facts">
+        <h2>Good to know</h2>
+        <dl>
+          <div><dt>File types</dt><dd>PDF, Word (DOCX), PowerPoint (PPTX), Excel (XLSX) and photos (JPG, PNG, WEBP).</dd></div>
+          <div><dt>Scanned PDFs</dt><dd>A PDF that is only pictures cannot be read. Upload photos or screenshots of the pages instead.</dd></div>
+          <div><dt>Long files</dt><dd>One upload covers about the first 1,600 words. Split a longer file into chapters.</dd></div>
+          <div><dt>Check it</dt><dd>An AI model writes the reviewer. It is told to use only your file, but it can still get things wrong, so keep the handout open.</dd></div>
+        </dl>
+      </section>
     </div>
-  </div>
 
-  <main id="upload-section" class="section active">
-    <div class="container narrow">
-
-      <div class="hero">
-        <h1 class="hero-title">Study from your own handouts</h1>
-        <p class="hero-tagline">Upload a PDF, a deck, or a photo of your notes. You get a summary, the key terms, flashcards and a practice quiz, built only from what is actually in the file.</p>
+    <div id="view-loading" class="view" hidden>
+      <div class="wrap loading" role="status">
+        <div class="loading-sheet" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+        <p id="loading-text" class="loading-text"></p>
+        <p id="loading-sub" class="fine"></p>
       </div>
+    </div>
 
-      <div class="upload-card">
-        <div id="drop-zone" class="drop-zone" role="button" tabindex="0" aria-label="Upload file">
-          <div class="drop-zone-icon">
-            <svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <rect x="8" y="4" width="28" height="36" rx="2" stroke="#9a8c72" stroke-width="2" fill="none"/>
-              <rect x="12" y="14" width="16" height="2" rx="1" fill="#9a8c72"/>
-              <rect x="12" y="19" width="20" height="2" rx="1" fill="#9a8c72"/>
-              <rect x="12" y="24" width="12" height="2" rx="1" fill="#9a8c72"/>
-              <circle cx="36" cy="36" r="10" fill="#faf8f3" stroke="#2c5282" stroke-width="2"/>
-              <line x1="36" y1="31" x2="36" y2="41" stroke="#2c5282" stroke-width="2" stroke-linecap="round"/>
-              <line x1="31" y1="36" x2="41" y2="36" stroke="#2c5282" stroke-width="2" stroke-linecap="round"/>
-            </svg>
-          </div>
-          <p class="drop-zone-label">Drop a file here, or <span class="drop-zone-link">browse</span></p>
-          <p id="drop-zone-sub" class="drop-zone-sub">Up to 2 files, 25&nbsp;MB total</p>
-          <input type="file" id="file-input" accept=".pdf,.docx,.xlsx,.xls,.pptx,.ppt,.jpg,.jpeg,.png,.gif,.webp" multiple hidden />
-        </div>
-
-        <ul class="format-list">
-          <li><span class="format-tag">PDF</span>handouts, textbooks</li>
-          <li><span class="format-tag">DOCX</span>Word documents</li>
-          <li><span class="format-tag">PPTX</span>slide decks</li>
-          <li><span class="format-tag">XLSX</span>spreadsheets</li>
-          <li><span class="format-tag">IMG</span>photos of notes</li>
-        </ul>
-
-        <div id="file-info" class="file-info hidden">
-          <div id="file-chips"></div>
-        </div>
-
-        <div id="error-banner" class="error-banner hidden" role="alert" aria-live="polite">
-          <span class="error-icon" aria-hidden="true">&#9888;</span>
-          <div class="error-body">
-            <span id="error-text"></span>
-            <p id="error-tip" class="error-tip hidden"></p>
+    <div id="view-study" class="view" hidden>
+      <div class="wrap study">
+        <div class="study-head">
+          <p id="study-label" class="study-label">Your reviewer</p>
+          <h1 id="study-title" class="study-title" tabindex="-1"></h1>
+          <p id="study-notice" class="notice" hidden></p>
+          <div class="study-actions">
+            <button id="new-btn" class="btn btn-main btn-small" type="button"><svg class="icon"><use href="#i-plus" /></svg>New file</button>
+            <button id="download-btn" class="btn btn-quiet btn-small" type="button"><svg class="icon"><use href="#i-download" /></svg>Download</button>
+            <button id="share-btn" class="btn btn-quiet btn-small" type="button" hidden><svg class="icon"><use href="#i-link" /></svg>Share</button>
           </div>
         </div>
 
-        <button id="analyze-btn" class="btn btn-primary" disabled>
-          Generate Review
-        </button>
+        <div class="tabs" role="tablist" aria-label="Parts of the reviewer">
+          <button class="tab" role="tab" id="tab-summary" aria-controls="panel-summary" data-tab="summary" type="button"><svg class="icon"><use href="#i-summary" /></svg><span>Summary</span></button>
+          <button class="tab" role="tab" id="tab-cards" aria-controls="panel-cards" data-tab="cards" type="button"><svg class="icon"><use href="#i-cards" /></svg><span>Flashcards</span><b id="count-cards"></b></button>
+          <button class="tab" role="tab" id="tab-quiz" aria-controls="panel-quiz" data-tab="quiz" type="button"><svg class="icon"><use href="#i-quiz" /></svg><span>Quiz</span><b id="count-quiz"></b></button>
+          <button class="tab" role="tab" id="tab-terms" aria-controls="panel-terms" data-tab="terms" type="button"><svg class="icon"><use href="#i-terms" /></svg><span>Key terms</span><b id="count-terms"></b></button>
+        </div>
 
-        <p class="upload-note">Your file is read once, then deleted. Nothing is kept on the server.</p>
+        <div class="panels">
+          <section id="panel-summary" class="panel" role="tabpanel" aria-labelledby="tab-summary" tabindex="0">
+            <div id="summary" class="sheet prose"></div>
+          </section>
+
+          <section id="panel-cards" class="panel" role="tabpanel" aria-labelledby="tab-cards" tabindex="-1" hidden>
+            <div id="study-deck"></div>
+            <div class="row-between">
+              <button id="shuffle-btn" class="btn btn-quiet btn-small" type="button"><svg class="icon"><use href="#i-shuffle" /></svg>Shuffle</button>
+              <button id="all-cards-btn" class="btn btn-quiet btn-small" type="button" aria-expanded="false" aria-controls="all-cards">Show all cards</button>
+            </div>
+            <ol id="all-cards" class="all-cards" hidden></ol>
+          </section>
+
+          <section id="panel-quiz" class="panel" role="tabpanel" aria-labelledby="tab-quiz" tabindex="-1" hidden>
+            <div id="quiz"></div>
+          </section>
+
+          <section id="panel-terms" class="panel" role="tabpanel" aria-labelledby="tab-terms" tabindex="-1" hidden>
+            <div class="terms-bar">
+              <input type="search" id="terms-search" class="field" placeholder="Search terms" aria-label="Search key terms" autocomplete="off" />
+              <span id="terms-count" class="fine" aria-live="polite"></span>
+            </div>
+            <dl id="terms" class="terms"></dl>
+          </section>
+        </div>
       </div>
-
-
-
     </div>
   </main>
 
-  <div id="loading-section" class="section loading-overlay hidden">
-    <div class="loading-box">
-      <div class="spinner"></div>
-      <p id="loading-message" class="loading-message">Reading your file&hellip;</p>
-      <p class="loading-sub">This may take 15–40 seconds for large files.</p>
-    </div>
-  </div>
-
-  <section id="results-section" class="section hidden">
-    <div class="results-header">
-      <div class="container">
-        <div class="results-title-row">
-          <div>
-            <p class="results-label">Study Review</p>
-            <h2 id="results-title" class="results-title"></h2>
-            <p id="truncation-notice" class="truncation-notice hidden"></p>
-          </div>
-          <div class="results-actions">
-            <button id="download-btn" class="btn btn-ghost btn-sm">
-              <svg width="13" height="13" viewBox="0 0 13 13" fill="none" aria-hidden="true"><path d="M6.5 1v8M3.5 6.5l3 3 3-3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/><path d="M1.5 10.5h10" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
-              Download
-            </button>
-            <button id="share-btn" class="btn btn-ghost btn-sm">
-              <svg width="13" height="13" viewBox="0 0 13 13" fill="none" aria-hidden="true"><path d="M5.5 7.5L7.5 5.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M6.5 4l1.5-1.5a2 2 0 012.83 2.83L9.5 6.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M6.5 9l-1.5 1.5a2 2 0 01-2.83-2.83L3.5 6.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
-              Share
-            </button>
-            <button id="new-file-btn" class="btn btn-secondary">
-              <svg width="13" height="13" viewBox="0 0 13 13" fill="none" aria-hidden="true"><path d="M8 2H4a1 1 0 00-1 1v7a1 1 0 001 1h5a1 1 0 001-1V5l-2-3z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M8 2v3h2" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>
-              New File
-            </button>
-          </div>
-        </div>
-
-        <nav class="tab-nav" role="tablist">
-          <button class="tab-btn active" data-tab="summary" role="tab" aria-selected="true">Summary</button>
-          <button class="tab-btn" data-tab="flashcards" role="tab" aria-selected="false">Flashcards</button>
-          <button class="tab-btn" data-tab="quiz" role="tab" aria-selected="false">Practice Quiz</button>
-          <button class="tab-btn" data-tab="keyterms" role="tab" aria-selected="false">Key Terms</button>
-        </nav>
-      </div>
-    </div>
-
-    <div class="container tab-container">
-
-      <div id="tab-summary" class="tab-panel active" role="tabpanel">
-        <div class="panel-card">
-          <h3 class="panel-heading">Overview</h3>
-          <div id="summary-content" class="summary-text"></div>
-        </div>
-      </div>
-
-      <div id="tab-flashcards" class="tab-panel hidden" role="tabpanel">
-        <div class="flashcard-controls">
-          <span id="card-counter" class="card-counter">Card 1 of 0</span>
-          <div class="card-nav-btns">
-            <button id="prev-card" class="btn btn-ghost" disabled>&#8592; Prev</button>
-            <button id="next-card" class="btn btn-ghost">Next &#8594;</button>
-          </div>
-        </div>
-
-        <div class="flashcard-stage">
-          <div id="flashcard" class="flashcard" role="button" tabindex="0" aria-label="Click to flip card">
-            <div class="flashcard-inner">
-              <div class="flashcard-front">
-                <span class="card-side-label">QUESTION</span>
-                <p id="card-front-text" class="card-text"></p>
-                <span class="card-hint">Click to reveal answer</span>
-              </div>
-              <div class="flashcard-back">
-                <span class="card-side-label">ANSWER</span>
-                <p id="card-back-text" class="card-text"></p>
-                <p id="card-detail-text" class="card-detail"></p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="flashcard-progress">
-          <div id="card-progress-bar" class="progress-bar">
-            <div id="card-progress-fill" class="progress-fill" style="width: 0%"></div>
-          </div>
-        </div>
-
-        <div class="flashcard-grid-toggle">
-          <button id="toggle-grid" class="btn btn-ghost btn-sm">View All Cards</button>
-        </div>
-
-        <div id="flashcard-grid" class="flashcard-grid hidden"></div>
-      </div>
-
-      <div id="tab-quiz" class="tab-panel hidden" role="tabpanel">
-        <div class="quiz-header">
-          <span id="quiz-counter" class="card-counter">Question 1 of 0</span>
-          <span id="quiz-score" class="quiz-score hidden">Score: <strong id="score-display">0</strong></span>
-        </div>
-
-        <div id="quiz-container" class="quiz-container"></div>
-
-        <div class="quiz-nav">
-          <button id="prev-question" class="btn btn-ghost" disabled>&#8592; Previous</button>
-          <button id="next-question" class="btn btn-ghost">Next &#8594;</button>
-        </div>
-
-        <div id="quiz-summary" class="quiz-summary hidden">
-          <div class="quiz-summary-card">
-            <h3>Quiz Complete</h3>
-            <p class="final-score">You answered <strong id="final-correct">0</strong> of <strong id="final-total">0</strong> correctly.</p>
-            <button id="retake-quiz" class="btn btn-primary">Retake Quiz</button>
-            <div id="progress-history" class="progress-history hidden"></div>
-          </div>
-        </div>
-      </div>
-
-      <div id="tab-keyterms" class="tab-panel hidden" role="tabpanel">
-        <div class="keyterms-toolbar">
-          <input type="text" id="terms-search" class="terms-search" placeholder="Search terms&hellip;" aria-label="Search key terms" />
-          <span id="terms-count" class="terms-count"></span>
-        </div>
-        <div id="keyterms-content" class="keyterms-grid"></div>
-      </div>
-
-    </div>
-  </section>
-
   <footer class="site-footer">
-    <div class="container">
-      <p>PrintScr &mdash; Built by <a href="https://github.com/kkyleee23" target="_blank" rel="noopener">Kyle</a> &mdash; For personal study use only.</p>
+    <div class="wrap">
+      <p>Built by <a href="https://devbykyle.vercel.app" target="_blank" rel="noopener">Kyle</a> for people with too many handouts.</p>
+      <p><a href="https://github.com/kkyleee23/PrintScr" target="_blank" rel="noopener">Source on GitHub</a></p>
     </div>
   </footer>
 
-  <!-- Share Modal -->
-  <div id="share-modal" class="modal-overlay hidden" role="dialog" aria-modal="true">
-    <div class="modal-box share-modal-box">
-      <div class="modal-header">
-        <h2 class="modal-title">Share Study Set</h2>
-        <button id="share-modal-close" class="modal-close">&times;</button>
+  <dialog id="key-dialog" class="dialog" aria-labelledby="key-title">
+    <form method="dialog" class="dialog-close"><button class="icon-btn" aria-label="Close"><svg class="icon"><use href="#i-close" /></svg></button></form>
+    <h2 id="key-title">Use your own Groq key</h2>
+    <p id="key-intro" class="dialog-intro"></p>
+    <ol class="steps">
+      <li>Open <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a> and sign in. An account is free.</li>
+      <li>Press <strong>Create API Key</strong> and give it any name.</li>
+      <li>Copy the key. Groq shows it only once.</li>
+    </ol>
+    <form id="key-form" novalidate>
+      <label for="key-input">Paste the key here</label>
+      <div class="input-row">
+        <input type="password" id="key-input" class="field mono" placeholder="gsk_..." autocomplete="off" autocapitalize="off" spellcheck="false" />
+        <button id="key-show" class="btn btn-quiet" type="button" aria-pressed="false">Show</button>
       </div>
-      <p class="share-desc">Anyone with this link can view this study set.</p>
-      <label class="share-field">
-        <span class="share-field-label">Keep this link for</span>
-        <select id="share-expiry" class="share-select">
-          <option value="1d">24 hours</option>
-          <option value="7d" selected>7 days</option>
-          <option value="30d">30 days</option>
-          <option value="never">Never expires</option>
-        </select>
-      </label>
+      <p id="key-error" class="field-error" role="alert" hidden>That does not look like a Groq key. It should start with gsk_</p>
+      <div class="dialog-actions">
+        <button class="btn btn-main" type="submit">Save key</button>
+        <button id="key-remove" class="btn btn-quiet danger" type="button" hidden>Remove key</button>
+      </div>
+    </form>
+    <p class="fine">The key stays in this browser. It goes along with each upload so Groq accepts it, and PrintScr does not store it. Remove it when you use a shared computer.</p>
+  </dialog>
 
-      <div class="share-link-row">
-        <input type="text" id="share-link-input" class="share-link-input" readonly />
-        <button id="copy-link-btn" class="btn btn-secondary btn-sm">Copy</button>
-      </div>
-      <label class="share-public-label">
-        <input type="checkbox" id="share-public-check" />
-        <span>Add to public library</span>
-      </label>
-      <p id="share-note" class="share-note">Links expire when the server restarts.</p>
+  <dialog id="share-dialog" class="dialog" aria-labelledby="share-title">
+    <form method="dialog" class="dialog-close"><button class="icon-btn" aria-label="Close"><svg class="icon"><use href="#i-close" /></svg></button></form>
+    <h2 id="share-title">Share this reviewer</h2>
+    <p class="dialog-intro">Anyone with the link can open it.</p>
+    <div class="share-options">
+      <label for="share-expiry">Keep the link for</label>
+      <select id="share-expiry" class="field">
+        <option value="1d">24 hours</option>
+        <option value="7d" selected>7 days</option>
+        <option value="30d">30 days</option>
+        <option value="never">No end date</option>
+      </select>
     </div>
-  </div>
-
-  <!-- Library Modal -->
-  <div id="library-modal" class="modal-overlay hidden" role="dialog" aria-modal="true">
-    <div class="modal-box library-modal-box">
-      <div class="modal-header">
-        <h2 class="modal-title">Public Library</h2>
-        <button id="library-modal-close" class="modal-close">&times;</button>
+    <label class="check"><input type="checkbox" id="share-public" /><span>Also list it in the public library</span></label>
+    <button id="share-make" class="btn btn-main" type="button">Make a link</button>
+    <div id="share-result" hidden>
+      <div class="input-row">
+        <input type="text" id="share-link" class="field mono" readonly aria-label="Share link" />
+        <button id="share-copy" class="btn btn-quiet" type="button">Copy</button>
       </div>
-      <p class="share-desc">Study sets shared by other users. Sets you created show a Remove button.</p>
-      <div id="library-list" class="library-list"></div>
     </div>
-  </div>
+    <p id="share-status" class="fine" role="status"></p>
+  </dialog>
 
-  <script src="app.js"></script>
+  <dialog id="library-dialog" class="dialog" aria-labelledby="library-title">
+    <form method="dialog" class="dialog-close"><button class="icon-btn" aria-label="Close"><svg class="icon"><use href="#i-close" /></svg></button></form>
+    <h2 id="library-title">Public library</h2>
+    <p class="dialog-intro">Reviewers other people chose to share.</p>
+    <div id="library-list" class="library-list"></div>
+  </dialog>
+
+  <noscript><p class="noscript">PrintScr needs JavaScript to read your files and run the quiz.</p></noscript>
 </body>
 </html>
