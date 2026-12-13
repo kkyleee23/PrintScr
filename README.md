@@ -23,7 +23,7 @@ Upload a PDF, PPTX, DOCX, XLSX or image and get back a structured reviewer: a su
 
 3. **Generate**: the extracted text goes to Groq via `groq-sdk`. Text uses `openai/gpt-oss-120b`, images use `qwen/qwen3.8-27b`. Both model IDs live in env vars, because Groq retires them on a rolling basis. If a configured model is gone, the app falls back to its default.
 4. **Check**: `utils/review.js` repairs or drops anything malformed in the answer before it reaches the page.
-5. **Study**: flip cards, a quiz that explains each answer, a searchable term list and a text download. The last reviewer stays in the browser.
+5. **Study**: flip cards, a quiz that explains each answer, a searchable term list and a text download. The last reviewer stays in the browser. You can leave the waiting screen while it works, and a status island at the top tells you when it is ready.
 
 ## Stack
 
@@ -63,6 +63,7 @@ utils/geminiClient.js  Groq client (name is historical)
 utils/review.js        checks and repairs the model's answer
 utils/store.js         share records and rate-limit counters
 public/                frontend (index.html, app.js, style.css, fonts)
+public/js/             springs, card stack, island, tab bar and sheets
 test/                  unit tests
 ```
 
