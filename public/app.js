@@ -236,11 +236,13 @@ function initUpload() {
   const zone = $('drop-zone');
   const input = $('file-input');
 
-  input.addEventListener('change', async () => {
+  const take = () => {
     const files = [...input.files];
     input.value = '';
-    await addFiles(files);
-  });
+    addFiles(files);
+  };
+  input.addEventListener('change', take);
+  if (input.files.length > 0) take();
 
   const overHome = event => currentView() === 'home' && event.dataTransfer && [...event.dataTransfer.types].includes('Files');
 
